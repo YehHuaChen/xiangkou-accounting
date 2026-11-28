@@ -338,6 +338,7 @@ class BookkeepingApp {
       this.toggleSignBtn.addEventListener('click', () => this.handleToggleSign());
     }
     if (this.entryAmount) {
+      this.initCalculator();
       this.entryAmount.addEventListener('input', () => this.syncSignUI());
     }
 
@@ -742,11 +743,87 @@ class BookkeepingApp {
     return total;
   }
 
+  // 簡易計算機：安全計算金額算式 (只允許數字與 + - * / . ( ))
+  evalAmount(raw) {
+    let s = String(raw === undefined ? this.entryAmount.value : raw).trim();
+    if (!s) return NaN;
+    s = s.replace(/[×xX]/g, '*').replace(/÷/g, '/').replace(/[−–]/g, '-').replace(/,/g, '').replace(/\s+/g, '');
+    if (!/^[0-9+\-*/.()]+$/.test(s)) return NaN;
+    s = s.replace(/[+\-*/.(]+$/, ''); // 去掉結尾未完成的運算子
+    if (!s) return NaN;
+    try {
+      const v = Function('"use strict"; return (' + s + ');')();
+      if (typeof v !== 'number' || !isFinite(v)) return NaN;
+      return Math.round(v * 100) / 100;
+    } catch (e) {
+      return NaN;
+    }
+  }
+
+  // 更新算式預覽 (例如：= 190)
+  updateCalcPreview() {
+    if (!this.calcPreview) return;
+    const raw = this.entryAmount.value.trim();
+    if (/[+\-*/×÷()]/.test(raw.replace(/^-/, ''))) {
+      const v = this.evalAmount(raw);
+      this.calcPreview.textContent = isNaN(v) ? '算式未完成' : `= ${v.toLocaleString()}`;
+    } else {
+      this.calcPreview.textContent = '';
+    }
+  }
+
+  initCalculator() {
+    this.calcPreview = document.getElementById('calc-preview');
+    this.calcPad = document.getElementById('calc-pad');
+    const toggleBtn = document.getElementById('calc-toggle-btn');
+    if (!this.calcPad || !toggleBtn) return;
+
+    toggleBtn.addEventListener('click', () => {
+      const show = this.calcPad.style.display === 'none';
+      this.calcPad.style.display = show ? 'grid' : 'none';
+      toggleBtn.classList.toggle('negative', show);
+      // 開計算機時不跳出手機系統鍵盤
+      this.entryAmount.setAttribute('inputmode', show ? 'none' : 'decimal');
+      this.entryAmount.blur();
+    });
+
+    this.calcPad.addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-k]');
+      if (!btn) return;
+      const k = btn.dataset.k;
+      let v = this.entryAmount.value;
+      if (k === 'C') v = '';
+      else if (k === 'back') v = v.slice(0, -1);
+      else if (k === '=') {
+        const r = this.evalAmount(v);
+        if (!isNaN(r)) v = String(r);
+      } else {
+        // 連按運算子時替換前一個運算子
+        if (/[+\-*/]/.test(k) && /[+\-*/]$/.test(v)) v = v.slice(0, -1);
+        v += k;
+      }
+      this.entryAmount.value = v;
+      this.syncSignUI();
+    });
+
+    this.entryAmount.addEventListener('blur', () => {
+      // 離開欄位時自動把算式換成結果
+      const raw = this.entryAmount.value.trim();
+      if (/[+\-*/×÷()]/.test(raw.replace(/^-/, ''))) {
+        const r = this.evalAmount(raw);
+        if (!isNaN(r) && this.calcPad.style.display === 'none') {
+          this.entryAmount.value = String(r);
+          this.syncSignUI();
+        }
+      }
+    });
+  }
+
   // 正負數切換
   handleToggleSign() {
     const val = this.entryAmount.value.trim();
     if (val) {
-      const num = parseFloat(val);
+      const num = this.evalAmount(val);
       if (!isNaN(num)) {
         this.entryAmount.value = -num;
         this.isNegativeAmount = (-num < 0);
@@ -759,7 +836,8 @@ class BookkeepingApp {
 
   // 同步正負號 UI 狀態
   syncSignUI() {
-    const val = parseFloat(this.entryAmount.value);
+    this.updateCalcPreview();
+    const val = this.evalAmount();
     const isNeg = (!isNaN(val) && val < 0) || (isNaN(val) && this.isNegativeAmount);
     if (this.toggleSignBtn) {
       if (isNeg) {
@@ -793,6 +871,7 @@ class BookkeepingApp {
 
     this.entryDate.value = this.selectedDate;
     this.entryAmount.value = '';
+    this.updateCalcPreview();
     this.entryNote.value = '';
     this.entryCustomAccount.value = '';
     this.entryCustomAccount.style.display = 'none';
@@ -945,9 +1024,9 @@ class BookkeepingApp {
       return;
     }
 
-    let amount = parseFloat(this.entryAmount.value);
+    let amount = this.evalAmount();
     if (isNaN(amount) || amount === 0) {
-      alert('請輸入有效金額（非 0，可為正負數）！');
+      alert('請輸入有效金額或算式（非 0，可為正負數）！');
       return;
     }
 

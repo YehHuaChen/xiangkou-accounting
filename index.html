@@ -12,7 +12,7 @@
   <meta http-equiv="Expires" content="0">
   <link rel="apple-touch-icon" href="apple-touch-icon.png?v=25">
   <link rel="icon" type="image/png" href="icon-192.png?v=25">
-  <link rel="stylesheet" href="style.css?v=25">
+  <link rel="stylesheet" href="style.css?v=29">
 </head>
 <body>
 
@@ -127,11 +127,22 @@
         <div class="form-group">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
             <label class="form-label" style="margin-bottom:0;">金額</label>
-            <button type="button" class="sign-toggle-btn" id="toggle-sign-btn">± 正 / 負 切換</button>
+            <div style="display:flex; gap:6px;">
+              <button type="button" class="sign-toggle-btn" id="calc-toggle-btn">🧮 計算機</button>
+              <button type="button" class="sign-toggle-btn" id="toggle-sign-btn">± 正 / 負 切換</button>
+            </div>
           </div>
           <div class="amount-input-box">
             <span class="currency" id="amount-sign-symbol">$</span>
-            <input type="number" id="entry-amount" inputmode="decimal" placeholder="0" required step="any" autofocus>
+            <input type="text" id="entry-amount" inputmode="decimal" placeholder="0（可輸入 120+35*2）" autocomplete="off" required autofocus>
+          </div>
+          <div id="calc-preview" class="calc-preview"></div>
+          <div id="calc-pad" class="calc-pad" style="display:none;">
+            <button type="button" data-k="7">7</button><button type="button" data-k="8">8</button><button type="button" data-k="9">9</button><button type="button" class="op" data-k="/">÷</button>
+            <button type="button" data-k="4">4</button><button type="button" data-k="5">5</button><button type="button" data-k="6">6</button><button type="button" class="op" data-k="*">×</button>
+            <button type="button" data-k="1">1</button><button type="button" data-k="2">2</button><button type="button" data-k="3">3</button><button type="button" class="op" data-k="-">−</button>
+            <button type="button" class="fn" data-k="C">C</button><button type="button" data-k="0">0</button><button type="button" data-k=".">.</button><button type="button" class="op" data-k="+">+</button>
+            <button type="button" class="fn" data-k="back">⌫</button><button type="button" class="fn" data-k="(">(</button><button type="button" class="fn" data-k=")">)</button><button type="button" class="eq" data-k="=">=</button>
           </div>
         </div>
 
@@ -253,6 +264,6 @@
 
 <script src="icons.js?v=25"></script>
 <script src="api.js?v=25"></script>
-<script src="app.js?v=28"></script>
+<script src="app.js?v=29"></script>
 </body>
 </html>

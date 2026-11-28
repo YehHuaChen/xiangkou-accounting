@@ -1098,3 +1098,34 @@ body {
   color: #ff9500;
 }
 
+
+/* ===== 簡易計算機 ===== */
+.calc-preview {
+  min-height: 18px;
+  margin-top: 6px;
+  text-align: right;
+  font-size: 15px;
+  font-weight: 700;
+  color: #34c759;
+}
+.calc-pad {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin-top: 10px;
+}
+.calc-pad button {
+  height: 46px;
+  border: none;
+  border-radius: 10px;
+  background: #2c2c2e;
+  color: #fff;
+  font-size: 20px;
+  font-weight: 600;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.calc-pad button:active { opacity: 0.6; }
+.calc-pad button.op { background: #3a3a3c; color: #ff9500; }
+.calc-pad button.fn { background: #48484a; font-size: 17px; }
+.calc-pad button.eq { background: #ff9500; color: #fff; }
