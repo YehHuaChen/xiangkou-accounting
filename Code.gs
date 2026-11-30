@@ -110,7 +110,11 @@ function getProp_(key) {
   return value;
 }
 
+// 同一次執行內重複使用同一個工作表物件，避免重複 openById (每次約 0.3~1 秒)
+let _recordSheetCache_ = null;
+
 function getRecordSheet_() {
+  if (_recordSheetCache_) return _recordSheetCache_;
   const ss = SpreadsheetApp.openById(getProp_('SPREADSHEET_ID'));
   let sheet = ss.getSheetByName(RECORD_SHEET_NAME);
   if (!sheet) {
@@ -118,6 +122,7 @@ function getRecordSheet_() {
     sheet.appendRow(['時間', '使用者ID', '使用者名稱', '類型', '區塊', '分類', '帳戶', '金額', '備註', '已還款']);
     sheet.setFrozenRows(1);
   }
+  _recordSheetCache_ = sheet;
   return sheet;
 }
 
@@ -596,27 +601,24 @@ function submitEntryFromForm(payload) {
 // 判斷標準:同一天 + 同分類 + 同金額 + 同一個代墊人(帳戶欄位),四個都一樣才算重複。
 
 function checkDuplicate_(sheet, parsed) {
-  const data = sheet.getDataRange().getValues();
-  if (data.length <= 1) return null;
+  // 只檢查最近 300 筆（重複記帳幾乎都發生在剛記完），不再整張表 2000+ 列逐列格式化日期
+  const lastRow = sheet.getLastRow();
+  if (lastRow <= 1) return null;
+  const startRow = Math.max(2, lastRow - 299);
+  const data = sheet.getRange(startRow, 1, lastRow - startRow + 1, 8).getValues();
 
-  const targetDateStr = Utilities.formatDate(parsed.date, Session.getScriptTimeZone(), 'yyyy-MM-dd');
+  const d = parsed.date;
+  const ty = d.getFullYear(), tm = d.getMonth(), td = d.getDate();
   const targetAccount = String(parsed.account || '').trim().toLowerCase();
 
-  for (let row = 1; row < data.length; row++) {
-    const rowDate = data[row][0];
+  for (let i = 0; i < data.length; i++) {
+    const rowDate = data[i][0];
     if (!(rowDate instanceof Date)) continue;
-
-    const rowDateStr = Utilities.formatDate(rowDate, Session.getScriptTimeZone(), 'yyyy-MM-dd');
-    const rowCategory = String(data[row][5] || '').trim();
-    const rowAccount = String(data[row][6] || '').trim().toLowerCase();
-    const rowAmount = Number(data[row][7]);
-
-    if (rowDateStr === targetDateStr &&
-        rowCategory === parsed.category &&
-        rowAccount === targetAccount &&
-        rowAmount === parsed.amount) {
-      return { userName: data[row][2], account: data[row][6] };
-    }
+    if (Number(data[i][7]) !== parsed.amount) continue;
+    if (rowDate.getFullYear() !== ty || rowDate.getMonth() !== tm || rowDate.getDate() !== td) continue;
+    if (String(data[i][5] || '').trim() !== parsed.category) continue;
+    if (String(data[i][6] || '').trim().toLowerCase() !== targetAccount) continue;
+    return { userName: data[i][2], account: data[i][6] };
   }
   return null;
 }
@@ -639,8 +641,7 @@ function writeEntry_(userId, displayName, parsed) {
     parsed.note,
     '' // 已還款,新記錄預設空白(未還)
   ]);
-  SpreadsheetApp.flush();
-  return sheet.getLastRow();
+  return sheet.getLastRow(); // getLastRow 本身會確保寫入完成，不需額外 flush
 }
 
 // ------------------------------------------------
