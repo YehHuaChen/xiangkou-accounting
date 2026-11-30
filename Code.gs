@@ -127,6 +127,110 @@ function getRecordSheet_() {
 }
 
 // ------------------------------------------------
+// 永久編號 (第 11 欄 K 欄「編號」)
+// 列號會因刪除而位移，編號永遠不變；刪除/修改一律優先用編號定位
+// ------------------------------------------------
+
+const UID_COL = 11;
+
+function newUid_() {
+  return 'E' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+}
+
+// 確保表頭有「編號」且每一列都有編號；缺的會一次批次補上 (舊資料第一次讀取時自動補齊)
+function ensureUids_(sheet, data) {
+  const needHeader = !data[0] || String(data[0][UID_COL - 1] || '') !== '編號';
+  let missing = needHeader;
+  for (let r = 1; r < data.length && !missing; r++) {
+    if (!data[r][UID_COL - 1]) missing = true;
+  }
+  if (!missing) return data;
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    // 取得鎖之後重新讀取，避免兩個請求同時補編號互相覆蓋
+    const fresh = sheet.getDataRange().getValues();
+    if (String((fresh[0] || [])[UID_COL - 1] || '') !== '編號') {
+      sheet.getRange(1, UID_COL).setValue('編號');
+    }
+    if (fresh.length > 1) {
+      let changed = false;
+      const col = [];
+      for (let r = 1; r < fresh.length; r++) {
+        let v = fresh[r][UID_COL - 1];
+        if (!v) { v = newUid_(); changed = true; }
+        col.push([v]);
+      }
+      if (changed) sheet.getRange(2, UID_COL, col.length, 1).setValues(col);
+      for (let r = 1; r < fresh.length; r++) {
+        while (fresh[r].length < UID_COL) fresh[r].push('');
+        fresh[r][UID_COL - 1] = col[r - 1][0];
+      }
+    }
+    if (fresh[0]) {
+      while (fresh[0].length < UID_COL) fresh[0].push('');
+      fresh[0][UID_COL - 1] = '編號';
+    }
+    return fresh;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// 用編號找列號 (找不到回傳 -1)
+function findRowByUid_(data, uid) {
+  if (!uid) return -1;
+  for (let r = data.length - 1; r >= 1; r--) {
+    if (String(data[r][UID_COL - 1] || '') === uid) return r + 1;
+  }
+  return -1;
+}
+
+// ------------------------------------------------
+// 每月自動備份 (備份到雲端硬碟「巷口記帳備份」資料夾，保留最近 12 個月)
+// 第一次請在 Apps Script 編輯器手動執行 setupMonthlyBackup 一次 (會要求授權雲端硬碟)
+// ------------------------------------------------
+
+const BACKUP_FOLDER_NAME = '巷口記帳備份';
+const BACKUP_KEEP_MONTHS = 12;
+
+function setupMonthlyBackup() {
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (t.getHandlerFunction() === 'runMonthlyBackup') ScriptApp.deleteTrigger(t);
+  });
+  ScriptApp.newTrigger('runMonthlyBackup').timeBased().onMonthDay(1).atHour(3).create();
+  const msg = runMonthlyBackup(); // 立即先備份一次，確認可以正常運作
+  Logger.log('✅ 已設定每月 1 號凌晨 3 點自動備份。' + msg);
+  return msg;
+}
+
+function runMonthlyBackup() {
+  const folders = DriveApp.getFoldersByName(BACKUP_FOLDER_NAME);
+  const folder = folders.hasNext() ? folders.next() : DriveApp.createFolder(BACKUP_FOLDER_NAME);
+  const stamp = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
+
+  const targets = [['記帳本', 'SPREADSHEET_ID'], ['損益表', 'PNL_SPREADSHEET_ID']];
+  const done = [];
+  targets.forEach(function (t) {
+    const id = PropertiesService.getScriptProperties().getProperty(t[1]);
+    if (!id) return;
+    DriveApp.getFileById(id).makeCopy('備份_' + t[0] + '_' + stamp, folder);
+    done.push(t[0]);
+  });
+
+  // 只保留最近 N 個月 (每種各 N 份)，較舊的移到垃圾桶
+  const files = [];
+  const it = folder.getFiles();
+  while (it.hasNext()) files.push(it.next());
+  files.sort(function (a, b) { return b.getDateCreated() - a.getDateCreated(); });
+  const keepCount = BACKUP_KEEP_MONTHS * targets.length;
+  files.slice(keepCount).forEach(function (f) { f.setTrashed(true); });
+
+  return ' 本次備份：' + done.join('、') + '（' + stamp + '）';
+}
+
+// ------------------------------------------------
 // 入口一:接收 LINE Webhook(文字指令)
 // ------------------------------------------------
 
@@ -182,7 +286,7 @@ function handleApiGet_(params) {
     const year = Number(params.year);
     const month = Number(params.month);
     const sheet = getRecordSheet_();
-    const data = sheet.getDataRange().getValues();
+    const data = ensureUids_(sheet, sheet.getDataRange().getValues());
     const entries = [];
 
     for (let r = 1; r < data.length; r++) {
@@ -201,6 +305,7 @@ function handleApiGet_(params) {
       entries.push({
         id: 'row_' + (r + 1),
         rowId: r + 1,
+        uid: String(row[UID_COL - 1] || ''),
         date: dateStr,
         userId: String(row[1] || ''),
         displayName: String(row[2] || ''),
@@ -571,6 +676,7 @@ function submitEntryFromForm(payload) {
   const result = {
     success: true,
     rowId: newRowNum,
+    uid: parsed.uid,
     dateLabel: dateLabel,
     section: section,
     category: category,
@@ -629,6 +735,7 @@ function checkDuplicate_(sheet, parsed) {
 
 function writeEntry_(userId, displayName, parsed) {
   const sheet = getRecordSheet_();
+  if (!parsed.uid) parsed.uid = newUid_();
   sheet.appendRow([
     parsed.date,
     userId,
@@ -639,7 +746,8 @@ function writeEntry_(userId, displayName, parsed) {
     parsed.account,
     parsed.amount,
     parsed.note,
-    '' // 已還款,新記錄預設空白(未還)
+    '', // 已還款,新記錄預設空白(未還)
+    parsed.uid // 第 11 欄：永久編號
   ]);
   return sheet.getLastRow(); // getLastRow 本身會確保寫入完成，不需額外 flush
 }
@@ -684,6 +792,16 @@ function deleteEntryRecord_(payload) {
   const targetAmount = (payload.amount !== undefined && payload.amount !== null && payload.amount !== '') ? Number(payload.amount) : null;
   const targetDate = payload.date ? String(payload.date).trim() : null;
   const targetAccount = payload.account ? String(payload.account).trim().toLowerCase() : null;
+
+  // 策略 0: 有永久編號就只認編號 (最精準，絕不刪錯)；找不到代表已經被刪除過
+  if (payload.uid) {
+    const n = findRowByUid_(data, String(payload.uid));
+    if (n === -1) {
+      return { success: false, message: '找不到該筆紀錄（可能已被刪除）' };
+    }
+    sheet.deleteRow(n);
+    return { success: true, message: '已成功刪除該筆紀錄', deletedRowNum: n };
+  }
 
   // 策略 1: 如果有 rowId (例如 row_1925)，先確認該列特徵是否吻合
   if (rowId && typeof rowId === 'string' && rowId.indexOf('row_') === 0) {
@@ -783,8 +901,15 @@ function updateEntryRecord_(payload) {
   }
 
   let rowNum = -1;
+  if (payload.uid) {
+    // 有永久編號就只認編號
+    rowNum = findRowByUid_(data, String(payload.uid));
+    if (rowNum === -1) {
+      return { success: false, message: '找不到要修改的紀錄(可能已被刪除)' };
+    }
+  }
   const rid = payload.rowId;
-  if (rid && typeof rid === 'string' && rid.indexOf('row_') === 0) {
+  if (rowNum === -1 && rid && typeof rid === 'string' && rid.indexOf('row_') === 0) {
     const n = parseInt(rid.replace('row_', ''), 10);
     if (n >= 2 && n <= data.length && rowMatches(data[n - 1])) {
       rowNum = n;

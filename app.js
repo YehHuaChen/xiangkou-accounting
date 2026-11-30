@@ -134,6 +134,7 @@ class BookkeepingApp {
     if (!item) return;
     const entry = {
       id: item.id || '',
+      uid: item.uid || '',
       rowId: item.rowId || '',
       date: item.date || '',
       category: item.category || '',
@@ -143,6 +144,21 @@ class BookkeepingApp {
     };
     this.deletedItems.push(entry);
     this.saveDeletedTombstones();
+  }
+
+  // 判斷某個刪除墓碑是否就是這筆雲端紀錄
+  // 有永久編號 → 只比編號；舊墓碑沒有編號 → 列號相同「且」內容也相同才算 (避免刪除後列號位移把別筆帳藏起來)
+  tombstoneIdMatch(tb, item) {
+    if (tb.uid && item.uid) {
+      return tb.uid === item.uid;
+    }
+    const sameRow = (tb.rowId && (tb.rowId === item.rowId || tb.rowId === item.id || tb.rowId === 'row_' + item.rowId)) ||
+                    (tb.id && (tb.id === item.id || tb.id === item.rowId));
+    if (!sameRow) return false;
+    return tb.date === item.date &&
+           tb.category === item.category &&
+           Math.abs(Number(tb.amount) - Number(item.amount)) < 0.001 &&
+           (tb.account || '').trim().toLowerCase() === (item.account || '').trim().toLowerCase();
   }
 
   isItemDeleted(item) {
@@ -984,6 +1000,7 @@ class BookkeepingApp {
 
       const rowId = String(item.id).startsWith('row_') ? item.id : (item.rowId ? 'row_' + item.rowId : '');
       const res = await api.updateEntry({
+        uid: item.uid || '',
         rowId: rowId,
         original: original,
         entry: {
@@ -1149,6 +1166,7 @@ class BookkeepingApp {
       if (res && res.success && res.rowId) {
         payload.id = 'row_' + res.rowId;
         payload.rowId = res.rowId;
+        if (res.uid) payload.uid = res.uid;
         
         // 成功寫入雲端後，才加入本地畫面
         this.entries.unshift(payload);
@@ -1242,6 +1260,7 @@ class BookkeepingApp {
 
       // 5. 後台非同步通知雲端刪除
       const payload = itemToDelete ? {
+        uid: itemToDelete.uid || '',
         id: itemToDelete.rowId || itemToDelete.id,
         rowId: itemToDelete.rowId || itemToDelete.id,
         date: itemToDelete.date,
@@ -1282,9 +1301,7 @@ class BookkeepingApp {
         for (const item of res.entries) {
           let mIdx = activeTombstones.findIndex((tb, idx) => {
             if (consumed.has(idx)) return false;
-            if (tb.rowId && (tb.rowId === item.rowId || tb.rowId === item.id || tb.rowId === 'row_' + item.rowId)) return true;
-            if (tb.id && (tb.id === item.id || tb.id === item.rowId)) return true;
-            return false;
+            return this.tombstoneIdMatch(tb, item);
           });
           if (mIdx !== -1) {
             consumed.add(mIdx);
@@ -1837,15 +1854,14 @@ class BookkeepingApp {
         // 先嘗試精確 ID / rowId 匹配
         let matchedIdx = activeTombstones.findIndex((tb, idx) => {
           if (consumedTombstoneIndices.has(idx)) return false;
-          if (tb.rowId && (tb.rowId === item.rowId || tb.rowId === item.id || tb.rowId === 'row_' + item.rowId)) return true;
-          if (tb.id && (tb.id === item.id || tb.id === item.rowId)) return true;
-          return false;
+          return this.tombstoneIdMatch(tb, item);
         });
 
         // 若無精確 ID 匹配（例如剛新增時為 local_ ID 即刪除），則使用特徵配對，但 1 個墓碑僅能消耗 1 筆
         if (matchedIdx === -1) {
           matchedIdx = activeTombstones.findIndex((tb, idx) => {
             if (consumedTombstoneIndices.has(idx)) return false;
+            if (tb.uid && item.uid) return false; // 雙方都有編號時只認編號
             if (tb.id && !tb.id.startsWith('local_') && tb.id !== item.id) return false;
             return tb.date === item.date &&
                    tb.category === item.category &&
