@@ -251,6 +251,8 @@ class BookkeepingApp {
     this.closeSettingsModalBtn = document.getElementById('close-settings-modal');
     this.settingGasUrl = document.getElementById('setting-gas-url');
     this.saveSettingsBtn = document.getElementById('save-settings-btn');
+    this.reloadBtn = document.getElementById('reload-btn');
+    this.forceReloadBtn = document.getElementById('force-reload-btn');
     this.syncPnlBtn = document.getElementById('sync-pnl-btn');
 
     // 損益分析視窗
@@ -371,6 +373,20 @@ class BookkeepingApp {
     });
 
     // 同步當月損益表
+    // 重新讀取網頁 (強制繞過手機 App 快取，載入最新版本)
+    const doForceReload = () => {
+      if (this.pendingWriteCount > 0) {
+        this.showToast('⏳ 還有記帳正在寫入，請稍候再重整');
+        return;
+      }
+      this.showToast('🔄 重新讀取最新版本中…');
+      const url = new URL(window.location.href);
+      url.searchParams.set('_r', Date.now());
+      setTimeout(() => window.location.replace(url.toString()), 150);
+    };
+    if (this.reloadBtn) this.reloadBtn.addEventListener('click', doForceReload);
+    if (this.forceReloadBtn) this.forceReloadBtn.addEventListener('click', doForceReload);
+
     if (this.syncPnlBtn) {
       this.syncPnlBtn.addEventListener('click', async () => {
         const y = this.currentYear;
