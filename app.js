@@ -1364,8 +1364,9 @@ class BookkeepingApp {
       return;
     }
 
+    this.reimburseCardNames = names;
     let html = '<div style="display:flex; flex-direction:column; gap:14px;">';
-    names.forEach(name => {
+    names.forEach((name, cardIdx) => {
       const t = totals[name];
 
       // 依日期先後排序
@@ -1431,16 +1432,20 @@ class BookkeepingApp {
         const dateDisplay = dateRaw ? dateRaw.replace('-', '/') : '';
         const whoBadge = (item.displayName || item.operator) ? `<span class="reimburse-who">✍️ ${item.displayName || item.operator}</span>` : '';
 
+        const itemUid = String(item.uid || '').replace(/"/g, '&quot;');
+        const itemRowId = String(item.rowId || item.id || '').replace(/"/g, '&quot;');
+
         itemsHtml += `
-          <div class="reimburse-item-row">
+          <label class="reimburse-item-row reimburse-selectable">
             <div class="reimburse-item-left">
+              <input type="checkbox" class="reimburse-checkbox" data-card="${cardIdx}" data-uid="${itemUid}" data-rowid="${itemRowId}" data-amt="${effectiveAmt}" onchange="app.updateReimburseSelection(${cardIdx})">
               <span class="reimburse-date">${dateDisplay}</span>
               <span class="reimburse-title">${label}</span>
               <span class="reimburse-badge">${item.category || item.section || ''}</span>
               ${whoBadge}
             </div>
             <div class="reimburse-amount ${amtClass}">${amtFormatted}</div>
-          </div>
+          </label>
         `;
       });
 
@@ -1462,7 +1467,7 @@ class BookkeepingApp {
       this.personFormulas[name] = `${name}：\n${formulaStr}\n總計：$${t.net.toLocaleString()}`;
 
       html += `
-        <div class="reimburse-card">
+        <div class="reimburse-card" data-card-idx="${cardIdx}">
           <div class="reimburse-card-header">
             <div>
               <div class="reimburse-person-name">👤 ${name}</div>
@@ -1475,25 +1480,29 @@ class BookkeepingApp {
           <div class="reimburse-formula-container">
             <div class="reimburse-formula-header">
               <span class="reimburse-formula-title">📐 對帳算式</span>
-              <button class="copy-formula-btn" onclick="app.copyFormula('${name}')">📋 複製算式</button>
+              <button class="copy-formula-btn" onclick="app.copyFormulaByCard(${cardIdx})">📋 複製算式</button>
             </div>
             <div class="reimburse-formula-content">${formulaStr}</div>
           </div>
 
-          <!-- 逐筆明細清單 -->
+          <!-- 逐筆明細清單 (可勾選結清) -->
           <div class="reimburse-items-header">
-            <span>各筆明細 (${t.items.length} 筆)</span>
-            <span style="font-size:11px; color:#8e8e93;">依日期先後</span>
+            <span>各筆明細 (${t.items.length} 筆 · 點選可勾選)</span>
+            <button type="button" class="reimburse-select-all-btn" id="reimburse-select-all-${cardIdx}" onclick="app.toggleSelectAllReimburse(${cardIdx})">全選</button>
           </div>
           <div class="reimburse-items-list">
             ${itemsHtml}
           </div>
 
+          <button type="button" class="settle-selected-btn" id="settle-selected-btn-${cardIdx}" onclick="app.settleSelectedItems(${cardIdx})" style="display:none;">
+            ✅ 結清已勾選
+          </button>
+
           <div class="reimburse-card-actions" style="display:flex; gap:10px;">
-            <button class="partial-settle-btn" onclick="app.partialReimburse('${name}')" style="flex:1; background:#ff9500; border:none; color:#fff; border-radius:8px; padding:10px 14px; font-weight:700; font-size:14px; cursor:pointer;">
+            <button class="partial-settle-btn" onclick="app.partialReimburseByCard(${cardIdx})" style="flex:1; background:#ff9500; border:none; color:#fff; border-radius:8px; padding:10px 14px; font-weight:700; font-size:14px; cursor:pointer;">
               💸 先還部分金額
             </button>
-            <button class="settle-person-btn" onclick="app.markPersonReimbursed('${name}')" style="flex:1;">
+            <button class="settle-person-btn" onclick="app.markPersonReimbursedByCard(${cardIdx})" style="flex:1;">
               標記全數結清
             </button>
           </div>
@@ -1502,6 +1511,102 @@ class BookkeepingApp {
     });
     html += '</div>';
     this.unreimbursedListContent.innerHTML = html;
+  }
+
+  // 透過卡片索引安全呼叫 (支援含 / 與 - 的帳戶名稱)
+  copyFormulaByCard(cardIdx) {
+    const name = this.reimburseCardNames && this.reimburseCardNames[cardIdx];
+    if (name) this.copyFormula(name);
+  }
+
+  partialReimburseByCard(cardIdx) {
+    const name = this.reimburseCardNames && this.reimburseCardNames[cardIdx];
+    if (name) this.partialReimburse(name);
+  }
+
+  markPersonReimbursedByCard(cardIdx) {
+    const name = this.reimburseCardNames && this.reimburseCardNames[cardIdx];
+    if (name) this.markPersonReimbursed(name);
+  }
+
+  // 更新單張卡片的勾選統計與「結清已勾選」按鈕
+  updateReimburseSelection(cardIdx) {
+    const boxes = Array.from(this.unreimbursedListContent.querySelectorAll(`.reimburse-checkbox[data-card="${cardIdx}"]`));
+    const checked = boxes.filter(b => b.checked);
+    boxes.forEach(b => {
+      const row = b.closest('.reimburse-item-row');
+      if (row) row.classList.toggle('checked', b.checked);
+    });
+
+    const selectAllBtn = document.getElementById(`reimburse-select-all-${cardIdx}`);
+    if (selectAllBtn) {
+      selectAllBtn.textContent = (checked.length === boxes.length && boxes.length > 0) ? '取消全選' : '全選';
+    }
+
+    const settleBtn = document.getElementById(`settle-selected-btn-${cardIdx}`);
+    if (!settleBtn) return;
+
+    if (checked.length === 0) {
+      settleBtn.style.display = 'none';
+      return;
+    }
+
+    const sum = checked.reduce((acc, b) => acc + (Number(b.dataset.amt) || 0), 0);
+    const sumLabel = (sum < 0 ? '-' : '') + '$' + Math.abs(sum).toLocaleString();
+    settleBtn.style.display = 'block';
+    settleBtn.textContent = `✅ 結清已勾選 (${checked.length} 筆 · ${sumLabel})`;
+  }
+
+  // 全選 / 取消全選單張卡片
+  toggleSelectAllReimburse(cardIdx) {
+    const boxes = Array.from(this.unreimbursedListContent.querySelectorAll(`.reimburse-checkbox[data-card="${cardIdx}"]`));
+    const allChecked = boxes.length > 0 && boxes.every(b => b.checked);
+    boxes.forEach(b => { b.checked = !allChecked; });
+    this.updateReimburseSelection(cardIdx);
+  }
+
+  // 結清已勾選的項目
+  async settleSelectedItems(cardIdx) {
+    const name = (this.reimburseCardNames && this.reimburseCardNames[cardIdx]) || '';
+    const checked = Array.from(this.unreimbursedListContent.querySelectorAll(`.reimburse-checkbox[data-card="${cardIdx}"]:checked`));
+    if (checked.length === 0) return;
+
+    const sum = checked.reduce((acc, b) => acc + (Number(b.dataset.amt) || 0), 0);
+    const sumLabel = (sum < 0 ? '-' : '') + '$' + Math.abs(sum).toLocaleString();
+    if (!confirm(`確定要將「${name}」勾選的 ${checked.length} 筆（合計 ${sumLabel}）標記為已結清嗎？\n\n未勾選的項目會繼續保留在清單中。`)) {
+      return;
+    }
+
+    const items = checked.map(b => ({
+      uid: b.dataset.uid || '',
+      rowId: b.dataset.rowid || ''
+    }));
+
+    const settleBtn = document.getElementById(`settle-selected-btn-${cardIdx}`);
+    if (settleBtn) {
+      settleBtn.disabled = true;
+      settleBtn.textContent = '⏳ 正在寫入結清狀態…';
+    }
+
+    const res = await api.markItemsReimbursed(items);
+    if (res && res.success) {
+      const uidSet = new Set(items.map(i => i.uid).filter(Boolean));
+      const rowSet = new Set(items.map(i => String(i.rowId)).filter(Boolean));
+      this.entries.forEach(e => {
+        if ((e.uid && uidSet.has(e.uid)) || rowSet.has(String(e.rowId)) || rowSet.has(String(e.id))) {
+          e.reimbursed = '已結清';
+        }
+      });
+      this.saveLocalEntries();
+      this.showToast(res.message || `✅ 已結清 ${checked.length} 筆項目`);
+      await this.openAccountsModal();
+    } else {
+      alert('結清失敗：' + ((res && res.message) || '連線失敗，請確認已部署最新版後端程式'));
+      if (settleBtn) {
+        settleBtn.disabled = false;
+        this.updateReimburseSelection(cardIdx);
+      }
+    }
   }
 
   // 複製對帳算式到剪貼簿

@@ -96,7 +96,10 @@ const CATEGORY_OVERRIDES = {
 
 // 記帳表單裡「帳戶(代墊人)」下拉選單的常用選項。
 // 請改成你們實際常用的名字,表單裡最後一定會多一個「其他」讓人手動輸入不在清單裡的名字。
-const ACCOUNT_OPTIONS = ['小花', '羅', '公司'];
+const ACCOUNT_OPTIONS = [
+  '公司', '羅-Cube', '羅-好市多', '羅-戶頭/現金',
+  '小花-戶頭/現金', '小花-富邦', '小花-玉山', '小花-黑狗'
+];
 
 // ------------------------------------------------
 // 工具函式:取得設定值 / 記帳本分頁
@@ -424,6 +427,12 @@ function handleApiPost_(body) {
   if (action === 'markReimbursed') {
     const resText = markReimbursed_(body.personName);
     return ContentService.createTextOutput(JSON.stringify({ success: true, message: resText }))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+
+  if (action === 'markItemsReimbursed') {
+    const res = markItemsReimbursed_(body.items);
+    return ContentService.createTextOutput(JSON.stringify(res))
       .setMimeType(ContentService.MimeType.JSON);
   }
 
@@ -1155,6 +1164,41 @@ function markReimbursed_(personName) {
   }
 
   return '✅ 已將 ' + personName + ' 的 ' + count + ' 筆代墊記錄標記為已還,共 ' + total + ' 元';
+}
+
+// 標記勾選的指定多筆代墊項目為已還款 (優先用永久編號定位，絕不誤標)
+function markItemsReimbursed_(items) {
+  if (!Array.isArray(items) || items.length === 0) {
+    return { success: false, message: '沒有勾選任何項目' };
+  }
+  const sheet = getRecordSheet_();
+  const data = sheet.getDataRange().getValues();
+  const now = new Date();
+  let count = 0;
+
+  items.forEach(function (it) {
+    if (!it) return;
+    let rowNum = -1;
+    if (it.uid) {
+      rowNum = findRowByUid_(data, String(it.uid));
+    } else if (it.rowId) {
+      const n = parseInt(String(it.rowId).replace('row_', ''), 10);
+      if (n >= 2 && n <= data.length) rowNum = n;
+    }
+    if (rowNum >= 2 && rowNum <= data.length) {
+      const reimbursed = String(data[rowNum - 1][9] || '').trim();
+      if (!reimbursed) {
+        sheet.getRange(rowNum, 10).setValue(now); // 第 10 欄 = 已還款
+        data[rowNum - 1][9] = now;
+        count++;
+      }
+    }
+  });
+
+  if (count === 0) {
+    return { success: false, message: '找不到可結清的未還款項目（可能已經結清過）' };
+  }
+  return { success: true, count: count, message: '✅ 已將勾選的 ' + count + ' 筆項目標記為已結清' };
 }
 
 // ------------------------------------------------

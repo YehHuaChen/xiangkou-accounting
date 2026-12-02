@@ -143,7 +143,7 @@ class ApiService {
     }
   }
 
-  // 標記已還款
+  // 標記已還款 (全數結清)
   async markReimbursed(personName) {
     try {
       const res = await fetch(this.apiUrl, {
@@ -152,6 +152,23 @@ class ApiService {
         body: JSON.stringify({
           action: 'markReimbursed',
           personName: personName
+        })
+      });
+      return await res.json();
+    } catch (err) {
+      return { success: false, message: err.message };
+    }
+  }
+
+  // 標記指定多筆項目已還款 (單筆勾選結清)
+  async markItemsReimbursed(items) {
+    try {
+      const res = await fetch(this.apiUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          action: 'markItemsReimbursed',
+          items: items
         })
       });
       return await res.json();
