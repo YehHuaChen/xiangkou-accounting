@@ -611,6 +611,7 @@ class BookkeepingApp {
     let dayExpense = 0;
     let dayIncome = 0;
     dayEntries.forEach(e => {
+      if ((e.category || '').trim() === '公司還款') return;
       const amt = Number(e.amount) || 0;
       if (e.type === '收入') dayIncome += amt;
       else dayExpense += amt;
@@ -1659,6 +1660,9 @@ class BookkeepingApp {
       const isIncome = (item.type === '收入');
       const cat = (item.category || '').trim();
       const sec = (item.section || '').trim();
+
+      // 內部代墊還款沖銷不計入損益營收或費用 (與損益表同步口徑完全一致)
+      if (cat === '公司還款') return;
 
       if (isIncome) {
         if (sec.includes('房屋') || cat.includes('租金')) {
