@@ -1600,11 +1600,11 @@ class BookkeepingApp {
           </div>
 
           <div class="reimburse-selected-actions" id="reimburse-selected-actions-${cardIdx}" style="display:none;">
+            <button type="button" class="transfer-advance-btn" id="transfer-advance-btn-${cardIdx}" onclick="app.openTransferAdvanceModal(${cardIdx})">
+              💳 代墊
+            </button>
             <button type="button" class="settle-selected-btn" id="settle-selected-btn-${cardIdx}" onclick="app.settleSelectedItems(${cardIdx})">
               ✅ 結清已勾選
-            </button>
-            <button type="button" class="transfer-advance-btn" id="transfer-advance-btn-${cardIdx}" onclick="app.openTransferAdvanceModal(${cardIdx})">
-              💳 轉為合夥人先墊
             </button>
           </div>
 
@@ -1670,7 +1670,7 @@ class BookkeepingApp {
     if (transferBtn) {
       if (sum > 0) {
         transferBtn.style.display = 'block';
-        transferBtn.textContent = `💳 轉為合夥人先墊 (${checked.length} 筆 · ${sumLabel})`;
+        transferBtn.textContent = `💳 代墊 (${checked.length} 筆 · ${sumLabel})`;
       } else {
         transferBtn.style.display = 'none';
       }
@@ -1775,7 +1775,7 @@ class BookkeepingApp {
     }
     if (this.confirmTransferAdvanceBtn) {
       this.confirmTransferAdvanceBtn.disabled = false;
-      this.confirmTransferAdvanceBtn.textContent = '💳 確認轉為先墊';
+      this.confirmTransferAdvanceBtn.textContent = '💳 確認代墊';
     }
 
     if (this.transferAdvanceModal) {
@@ -1823,7 +1823,7 @@ class BookkeepingApp {
         alert('結清原卡費明細失敗：' + ((settleRes && settleRes.message) || '連線失敗，請確認已部署最新版後端程式'));
         if (this.confirmTransferAdvanceBtn) {
           this.confirmTransferAdvanceBtn.disabled = false;
-          this.confirmTransferAdvanceBtn.textContent = '💳 確認轉為先墊';
+          this.confirmTransferAdvanceBtn.textContent = '💳 確認代墊';
         }
         return;
       }

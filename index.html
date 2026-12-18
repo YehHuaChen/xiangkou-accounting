@@ -237,7 +237,7 @@
       </div>
       <button type="button" class="submit-btn" id="save-settings-btn" style="background:#2c2c2e; margin-bottom:10px;">儲存設定並同步</button>
       <button type="button" class="submit-btn" id="sync-pnl-btn" style="background:#0a84ff; margin-bottom:10px;">📈 同步當前月份損益表</button>
-      <button type="button" class="submit-btn" id="force-reload-btn" style="background:#3a3a3c; margin-bottom:12px;">🔄 重新讀取網頁（更新至最新版 v36）</button>
+      <button type="button" class="submit-btn" id="force-reload-btn" style="background:#3a3a3c; margin-bottom:12px;">🔄 重新讀取網頁（更新至最新版 v37）</button>
       
       <div style="margin-top:16px; padding-top:16px; border-top:1px solid var(--border-subtle);">
         <p style="font-size:13px; color:var(--text-secondary); margin-bottom:8px;">快速捷徑：</p>
@@ -298,18 +298,18 @@
     </div>
   </div>
 
-  <!-- ================= 彈出視窗 6: 轉為合夥人先墊 ================= -->
+  <!-- ================= 彈出視窗 6: 代墊 ================= -->
   <div class="modal-overlay" id="transfer-advance-modal">
     <div class="modal-sheet">
       <div class="modal-header">
-        <h3 class="modal-title">💳 轉為合夥人先墊</h3>
+        <h3 class="modal-title">💳 代墊</h3>
         <button class="modal-close-btn" id="close-transfer-advance-modal">✕</button>
       </div>
 
       <div class="transfer-summary-box" id="transfer-advance-summary"></div>
 
       <div class="form-group">
-        <label class="form-label">是誰先墊這筆卡費？（公司欠誰錢）</label>
+        <label class="form-label">是誰代墊這筆卡費？（公司欠誰錢）</label>
         <select class="form-select" id="transfer-target-account">
           <option value="羅-戶頭/現金">🏦 羅-戶頭/現金</option>
           <option value="小花-戶頭/現金">🏦 小花-戶頭/現金</option>
@@ -325,7 +325,7 @@
 
       <div style="display:flex; gap:10px; margin-top:14px;">
         <button type="button" class="submit-btn" id="cancel-transfer-advance-btn" style="flex:1; background:#2c2c2e; margin-top:0;">取消</button>
-        <button type="button" class="submit-btn" id="confirm-transfer-advance-btn" style="flex:2; background:#0a84ff; margin-top:0;">💳 確認轉為先墊</button>
+        <button type="button" class="submit-btn" id="confirm-transfer-advance-btn" style="flex:2; background:#0a84ff; margin-top:0;">💳 確認代墊</button>
       </div>
     </div>
   </div>
@@ -336,6 +336,6 @@
 
 <script src="icons.js?v=36"></script>
 <script src="api.js?v=34"></script>
-<script src="app.js?v=36"></script>
+<script src="app.js?v=37"></script>
 </body>
 </html>
