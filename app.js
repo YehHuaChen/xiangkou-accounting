@@ -524,8 +524,7 @@ class BookkeepingApp {
     if (currentType === '收入') {
       const incomeSections = {
         '營收 (銷售額)': ['現金', '吳柏毅', 'LINE PAY', '其他支付'],
-        '房屋 (租金收入)': ['116租金', '118租金'],
-        '其他收入': ['其他']
+        '房屋 (租金收入)': ['116租金', '118租金']
       };
       Object.keys(incomeSections).forEach(section => {
         const group = document.createElement('optgroup');
@@ -544,8 +543,7 @@ class BookkeepingApp {
         '生活支出': CATEGORIES_CONFIG['生活支出'],
         '銷售成本': CATEGORIES_CONFIG['銷售成本'],
         '營業支出': CATEGORIES_CONFIG['營業支出'],
-        '房屋 (房貸支出)': ['118房貸', '116房貸', '潭子房貸'],
-        '其他支出': ['其他']
+        '房屋 (房貸支出)': ['118房貸', '116房貸', '潭子房貸']
       };
       Object.keys(expenseSections).forEach(section => {
         const group = document.createElement('optgroup');
