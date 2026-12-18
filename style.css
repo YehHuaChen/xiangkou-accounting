@@ -1158,9 +1158,14 @@ body {
   font-weight: 600;
   cursor: pointer;
 }
+.reimburse-selected-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
 .settle-selected-btn {
   width: 100%;
-  margin-top: 12px;
   background: #34c759;
   border: none;
   color: #fff;
@@ -1172,6 +1177,33 @@ body {
 }
 .settle-selected-btn:disabled {
   opacity: 0.6;
+}
+.transfer-advance-btn {
+  width: 100%;
+  background: #0a84ff;
+  border: none;
+  color: #fff;
+  border-radius: 8px;
+  padding: 11px 14px;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.transfer-advance-btn:disabled {
+  opacity: 0.6;
+}
+#transfer-advance-modal {
+  z-index: 1200;
+}
+.transfer-summary-box {
+  background: rgba(10, 132, 255, 0.12);
+  border: 1px solid rgba(10, 132, 255, 0.35);
+  border-radius: 10px;
+  padding: 12px;
+  margin-bottom: 14px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: #e5e5ea;
 }
 
 /* ===== 搜尋記帳視窗 ===== */

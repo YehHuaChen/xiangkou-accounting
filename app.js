@@ -275,6 +275,17 @@ class BookkeepingApp {
     this.searchAllEntries = null;
     this.searchLoadingAll = false;
 
+    // 轉為合夥人先墊視窗
+    this.transferAdvanceModal = document.getElementById('transfer-advance-modal');
+    this.closeTransferAdvanceModalBtn = document.getElementById('close-transfer-advance-modal');
+    this.cancelTransferAdvanceBtn = document.getElementById('cancel-transfer-advance-btn');
+    this.confirmTransferAdvanceBtn = document.getElementById('confirm-transfer-advance-btn');
+    this.transferAdvanceSummary = document.getElementById('transfer-advance-summary');
+    this.transferTargetAccount = document.getElementById('transfer-target-account');
+    this.transferCustomAccount = document.getElementById('transfer-custom-account');
+    this.transferNote = document.getElementById('transfer-note');
+    this.pendingTransferData = null;
+
     // 記帳人身分
     this.operatorName = localStorage.getItem('xiangkou_operator') || '小花';
     this.currentOperatorLabel = document.getElementById('current-operator-label');
@@ -468,13 +479,34 @@ class BookkeepingApp {
     }
 
     // 點擊 Modal 背景關閉
-    [this.addModal, this.accountsModal, this.settingsModal, this.pnlModal].forEach(modal => {
+    [this.addModal, this.accountsModal, this.settingsModal, this.pnlModal, this.transferAdvanceModal].forEach(modal => {
+      if (!modal) return;
       modal.addEventListener('click', (e) => {
         if (e.target === modal) {
           modal.classList.remove('active');
         }
       });
     });
+
+    // 轉為合夥人先墊視窗事件
+    if (this.closeTransferAdvanceModalBtn) {
+      this.closeTransferAdvanceModalBtn.addEventListener('click', () => this.closeTransferAdvanceModal());
+    }
+    if (this.cancelTransferAdvanceBtn) {
+      this.cancelTransferAdvanceBtn.addEventListener('click', () => this.closeTransferAdvanceModal());
+    }
+    if (this.transferTargetAccount) {
+      this.transferTargetAccount.addEventListener('change', () => {
+        const isOther = this.transferTargetAccount.value === '__other__';
+        if (this.transferCustomAccount) {
+          this.transferCustomAccount.style.display = isOther ? 'block' : 'none';
+          if (isOther) this.transferCustomAccount.focus();
+        }
+      });
+    }
+    if (this.confirmTransferAdvanceBtn) {
+      this.confirmTransferAdvanceBtn.addEventListener('click', () => this.confirmTransferAdvance());
+    }
   }
 
   // 初始化分類清單
@@ -665,6 +697,12 @@ class BookkeepingApp {
     }
   }
 
+  // 判斷是否為內部代墊還款 / 代繳卡費移轉（不計入損益營收或費用）
+  isInternalTransfer(item) {
+    const cat = ((item && item.category) || '').trim();
+    return cat === '公司還款' || cat === '代繳卡費';
+  }
+
   // 渲染當日明細清單 (行事曆選中日的項目)
   renderDayTransactions() {
     this.transactionsList.innerHTML = '';
@@ -674,7 +712,7 @@ class BookkeepingApp {
     let dayExpense = 0;
     let dayIncome = 0;
     dayEntries.forEach(e => {
-      if ((e.category || '').trim() === '公司還款') return;
+      if (this.isInternalTransfer(e)) return;
       const amt = Number(e.amount) || 0;
       if (e.type === '收入') dayIncome += amt;
       else dayExpense += amt;
@@ -744,7 +782,11 @@ class BookkeepingApp {
       groupEl.className = 'list-view-group';
 
       let dayTotal = 0;
-      groups[dateStr].forEach(it => dayTotal += (Number(it.amount) || 0));
+      groups[dateStr].forEach(it => {
+        if (!this.isInternalTransfer(it) && it.type !== '收入') {
+          dayTotal += (Number(it.amount) || 0);
+        }
+      });
 
       const parts = dateStr.split('-');
       const header = document.createElement('div');
@@ -832,7 +874,7 @@ class BookkeepingApp {
     const monthPrefix = `${this.currentYear}-${String(this.currentMonth).padStart(2, '0')}`;
     let total = 0;
     this.entries.forEach(e => {
-      if (e.date && e.date.startsWith(monthPrefix) && e.type !== '收入') {
+      if (e.date && e.date.startsWith(monthPrefix) && e.type !== '收入' && !this.isInternalTransfer(e)) {
         total += Number(e.amount) || 0;
       }
     });
@@ -1557,9 +1599,14 @@ class BookkeepingApp {
             ${itemsHtml}
           </div>
 
-          <button type="button" class="settle-selected-btn" id="settle-selected-btn-${cardIdx}" onclick="app.settleSelectedItems(${cardIdx})" style="display:none;">
-            ✅ 結清已勾選
-          </button>
+          <div class="reimburse-selected-actions" id="reimburse-selected-actions-${cardIdx}" style="display:none;">
+            <button type="button" class="settle-selected-btn" id="settle-selected-btn-${cardIdx}" onclick="app.settleSelectedItems(${cardIdx})">
+              ✅ 結清已勾選
+            </button>
+            <button type="button" class="transfer-advance-btn" id="transfer-advance-btn-${cardIdx}" onclick="app.openTransferAdvanceModal(${cardIdx})">
+              💳 轉為合夥人先墊
+            </button>
+          </div>
 
           <div class="reimburse-card-actions" style="display:flex; gap:10px;">
             <button class="partial-settle-btn" onclick="app.partialReimburseByCard(${cardIdx})" style="flex:1; background:#ff9500; border:none; color:#fff; border-radius:8px; padding:10px 14px; font-weight:700; font-size:14px; cursor:pointer;">
@@ -1606,18 +1653,28 @@ class BookkeepingApp {
       selectAllBtn.textContent = (checked.length === boxes.length && boxes.length > 0) ? '取消全選' : '全選';
     }
 
+    const actionsWrap = document.getElementById(`reimburse-selected-actions-${cardIdx}`);
     const settleBtn = document.getElementById(`settle-selected-btn-${cardIdx}`);
-    if (!settleBtn) return;
+    const transferBtn = document.getElementById(`transfer-advance-btn-${cardIdx}`);
+    if (!actionsWrap || !settleBtn) return;
 
     if (checked.length === 0) {
-      settleBtn.style.display = 'none';
+      actionsWrap.style.display = 'none';
       return;
     }
 
     const sum = checked.reduce((acc, b) => acc + (Number(b.dataset.amt) || 0), 0);
     const sumLabel = (sum < 0 ? '-' : '') + '$' + Math.abs(sum).toLocaleString();
-    settleBtn.style.display = 'block';
+    actionsWrap.style.display = 'flex';
     settleBtn.textContent = `✅ 結清已勾選 (${checked.length} 筆 · ${sumLabel})`;
+    if (transferBtn) {
+      if (sum > 0) {
+        transferBtn.style.display = 'block';
+        transferBtn.textContent = `💳 轉為合夥人先墊 (${checked.length} 筆 · ${sumLabel})`;
+      } else {
+        transferBtn.style.display = 'none';
+      }
+    }
   }
 
   // 全選 / 取消全選單張卡片
@@ -1668,6 +1725,156 @@ class BookkeepingApp {
       if (settleBtn) {
         settleBtn.disabled = false;
         this.updateReimburseSelection(cardIdx);
+      }
+    }
+  }
+
+  // 打開「轉為合夥人先墊」視窗（把勾選的刷卡明細結清，轉成某位合夥人的代墊欠款）
+  openTransferAdvanceModal(cardIdx) {
+    const sourceName = (this.reimburseCardNames && this.reimburseCardNames[cardIdx]) || '';
+    const checked = Array.from(this.unreimbursedListContent.querySelectorAll(`.reimburse-checkbox[data-card="${cardIdx}"]:checked`));
+    if (checked.length === 0) return;
+
+    const sum = checked.reduce((acc, b) => acc + (Number(b.dataset.amt) || 0), 0);
+    if (sum <= 0) {
+      alert('勾選項目合計需大於 $0 才能轉為合夥人先墊。');
+      return;
+    }
+
+    const items = checked.map(b => ({
+      uid: b.dataset.uid || '',
+      rowId: b.dataset.rowid || ''
+    }));
+
+    this.pendingTransferData = {
+      cardIdx,
+      sourceName,
+      items,
+      count: checked.length,
+      sum
+    };
+
+    if (this.transferAdvanceSummary) {
+      this.transferAdvanceSummary.innerHTML =
+        `將把「<b>${sourceName}</b>」勾選的 <b>${checked.length} 筆</b>（合計 <b>$${sum.toLocaleString()}</b>）標記已結清，` +
+        `並自動在下方選擇的合夥人帳上記一筆「代繳卡費 $${sum.toLocaleString()}」顯示公司欠他錢。<br>` +
+        `<span style="color:#8e8e93; font-size:12px;">※ 歸類於「其他」，完全不影響損益表，也不會重複計算欠款。</span>`;
+    }
+
+    // 智慧預設代墊人：卡名開頭是小花預設小花，否則預設羅
+    if (this.transferTargetAccount) {
+      const defaultTarget = sourceName.startsWith('小花') ? '小花-戶頭/現金' : '羅-戶頭/現金';
+      this.transferTargetAccount.value = defaultTarget;
+    }
+    if (this.transferCustomAccount) {
+      this.transferCustomAccount.value = '';
+      this.transferCustomAccount.style.display = 'none';
+    }
+    if (this.transferNote) {
+      this.transferNote.value = `先繳 ${sourceName} 卡費 (${checked.length}筆)`;
+    }
+    if (this.confirmTransferAdvanceBtn) {
+      this.confirmTransferAdvanceBtn.disabled = false;
+      this.confirmTransferAdvanceBtn.textContent = '💳 確認轉為先墊';
+    }
+
+    if (this.transferAdvanceModal) {
+      this.transferAdvanceModal.classList.add('active');
+    }
+  }
+
+  closeTransferAdvanceModal() {
+    if (this.transferAdvanceModal) {
+      this.transferAdvanceModal.classList.remove('active');
+    }
+    this.pendingTransferData = null;
+  }
+
+  async confirmTransferAdvance() {
+    const data = this.pendingTransferData;
+    if (!data) return;
+
+    let targetAccount = this.transferTargetAccount ? this.transferTargetAccount.value : '羅-戶頭/現金';
+    if (targetAccount === '__other__') {
+      targetAccount = this.transferCustomAccount ? this.transferCustomAccount.value.trim() : '';
+      if (!targetAccount) {
+        alert('請輸入代墊人名字！');
+        if (this.transferCustomAccount) this.transferCustomAccount.focus();
+        return;
+      }
+    }
+
+    if (targetAccount === data.sourceName) {
+      alert(`代墊帳戶與原帳戶都是「${targetAccount}」，請選擇其他帳戶或改用「結清已勾選」。`);
+      return;
+    }
+
+    const note = (this.transferNote ? this.transferNote.value.trim() : '') || `先繳 ${data.sourceName} 卡費 (${data.count}筆)`;
+
+    if (this.confirmTransferAdvanceBtn) {
+      this.confirmTransferAdvanceBtn.disabled = true;
+      this.confirmTransferAdvanceBtn.textContent = '⏳ 正在結清並轉帳…';
+    }
+
+    try {
+      // 1) 先將原卡勾選的明細標記已結清，確保不重複計債
+      const settleRes = await api.markItemsReimbursed(data.items);
+      if (!settleRes || !settleRes.success) {
+        alert('結清原卡費明細失敗：' + ((settleRes && settleRes.message) || '連線失敗，請確認已部署最新版後端程式'));
+        if (this.confirmTransferAdvanceBtn) {
+          this.confirmTransferAdvanceBtn.disabled = false;
+          this.confirmTransferAdvanceBtn.textContent = '💳 確認轉為先墊';
+        }
+        return;
+      }
+
+      // 同步更新本地快取的結清狀態
+      const uidSet = new Set(data.items.map(i => i.uid).filter(Boolean));
+      const rowSet = new Set(data.items.map(i => String(i.rowId)).filter(Boolean));
+      this.entries.forEach(e => {
+        if ((e.uid && uidSet.has(e.uid)) || rowSet.has(String(e.rowId)) || rowSet.has(String(e.id))) {
+          e.reimbursed = '已結清';
+        }
+      });
+      this.saveLocalEntries();
+
+      // 2) 在指定代墊人名下新增一筆「代繳卡費」（section: 其他，不影響損益表）
+      const now = new Date();
+      const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+      const payload = {
+        isCustom: true,
+        customType: '支出',
+        customCategory: '代繳卡費',
+        section: '其他',
+        account: targetAccount,
+        amount: data.sum,
+        date: todayStr,
+        note: note
+      };
+
+      const addRes = await api.addEntry(payload);
+      if (!addRes || !addRes.success) {
+        alert(
+          `⚠️ 原卡費的 ${data.count} 筆明細已結清，但寫入「${targetAccount}」代墊紀錄失敗：` +
+          ((addRes && addRes.message) || '連線逾時') +
+          `\n請手動確認記帳本後補記一筆「代繳卡費 $${data.sum.toLocaleString()}」。`
+        );
+        this.closeTransferAdvanceModal();
+        await this.openAccountsModal();
+        return;
+      }
+
+      this.closeTransferAdvanceModal();
+      this.showToast(`💳 已將 $${data.sum.toLocaleString()} 轉入「${targetAccount}」代墊！`);
+      await this.openAccountsModal();
+      if (typeof this.syncFromBackend === 'function') {
+        this.syncFromBackend(this.currentYear, this.currentMonth, false);
+      }
+    } catch (err) {
+      alert('處理失敗：' + err.message);
+      if (this.confirmTransferAdvanceBtn) {
+        this.confirmTransferAdvanceBtn.disabled = false;
+        this.confirmTransferAdvanceBtn.textContent = '💳 確認轉為先墊';
       }
     }
   }
@@ -2015,8 +2222,8 @@ class BookkeepingApp {
       const cat = (item.category || '').trim();
       const sec = (item.section || '').trim();
 
-      // 內部代墊還款沖銷不計入損益營收或費用 (與損益表同步口徑完全一致)
-      if (cat === '公司還款') return;
+      // 內部代墊還款 / 代繳卡費移轉不計入損益營收或費用 (與損益表同步口徑完全一致)
+      if (this.isInternalTransfer(item)) return;
 
       if (isIncome) {
         if (sec.includes('房屋') || cat.includes('租金')) {
