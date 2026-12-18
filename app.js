@@ -1607,15 +1607,6 @@ class BookkeepingApp {
               ✅ 結清已勾選
             </button>
           </div>
-
-          <div class="reimburse-card-actions" style="display:flex; gap:10px;">
-            <button class="partial-settle-btn" onclick="app.partialReimburseByCard(${cardIdx})" style="flex:1; background:#ff9500; border:none; color:#fff; border-radius:8px; padding:10px 14px; font-weight:700; font-size:14px; cursor:pointer;">
-              💸 先還部分金額
-            </button>
-            <button class="settle-person-btn" onclick="app.markPersonReimbursedByCard(${cardIdx})" style="flex:1;">
-              標記全數結清
-            </button>
-          </div>
         </div>
       `;
     });
