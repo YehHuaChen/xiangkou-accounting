@@ -1087,7 +1087,7 @@ class BookkeepingApp {
 
     Object.assign(item, fields);
 
-    // 同步更新 this.entries 與 this.unreimbursedCache 中的同筆紀錄（避免從「帳戶」或「搜尋」跨月修改時兩邊不同步）
+    // 同步更新 this.entries、this.searchAllEntries 與 this.unreimbursedCache 中的同筆紀錄（避免從「帳戶」或「搜尋」跨月修改時兩邊不同步）
     const isSameRecord = (e) => {
       if (e === item) return true;
       if (item.uid && e.uid && e.uid === item.uid) return true;
@@ -1098,6 +1098,12 @@ class BookkeepingApp {
       if (e !== item && isSameRecord(e)) Object.assign(e, fields);
     });
     this.saveLocalEntries();
+
+    if (Array.isArray(this.searchAllEntries)) {
+      this.searchAllEntries.forEach(e => {
+        if (e !== item && isSameRecord(e)) Object.assign(e, fields);
+      });
+    }
 
     if (Array.isArray(this.unreimbursedCache)) {
       const acc = (item.account || '').trim();
@@ -1125,7 +1131,8 @@ class BookkeepingApp {
     this.expectedSignatureCounts[newSig] = { count: countOf(newSig), time: Date.now() };
 
     const editingFromAccounts = !!(this.accountsModal && this.accountsModal.classList.contains('active'));
-    if (!editingFromAccounts) {
+    const editingFromSearch = !!(this.searchModal && this.searchModal.classList.contains('active'));
+    if (!editingFromAccounts && !editingFromSearch) {
       this.selectedDate = item.date;
       const parts = item.date.split('-');
       this.currentYear = Number(parts[0]);
@@ -1136,6 +1143,9 @@ class BookkeepingApp {
     this.render();
     if (editingFromAccounts) {
       this.renderAccountsList(this.unreimbursedCache || this.entries, false);
+    }
+    if (editingFromSearch) {
+      this.renderSearchResults();
     }
     this.showToast(`✏️ 已修改 ${item.category} $${item.amount}`);
 
@@ -1233,20 +1243,27 @@ class BookkeepingApp {
     const date = this.entryDate.value;
     const note = this.entryNote.value.trim();
 
-    // 找出所屬 section
-    let section = '生活支出';
-    if (isIncome) {
+    // 找出所屬 section（保留內部轉帳「代繳卡費」「公司還款」與「其他」為 section = '其他'，絕不誤歸損益分類）
+    let section = '其他';
+    if (category === '代繳卡費' || category === '公司還款' || category === '其他') {
+      section = '其他';
+    } else if (isIncome) {
       if (category === '租金' || category === '116租金' || category === '118租金') {
         section = '房屋';
       } else {
         section = '營收 (銷售額)';
       }
     } else {
+      let matched = false;
       for (const sec in CATEGORIES_CONFIG) {
         if (CATEGORIES_CONFIG[sec].includes(category)) {
           section = sec;
+          matched = true;
           break;
         }
+      }
+      if (!matched) {
+        section = (this.editingItem && this.editingItem.section) ? this.editingItem.section : '其他';
       }
     }
 
@@ -1312,6 +1329,11 @@ class BookkeepingApp {
       displayName: this.operatorName,
       createdAt: Date.now()
     };
+    if (section === '其他') {
+      payload.isCustom = true;
+      payload.customCategory = category;
+      payload.customType = payload.type;
+    }
 
     // 紀錄本次新增後該特徵的預期筆數上限 (防止網路異常重試時雲端多寫入重複筆數)
     const sig = this.getItemSignature(payload);
@@ -1335,6 +1357,10 @@ class BookkeepingApp {
         // 成功寫入雲端後，才加入本地畫面
         this.entries.unshift(payload);
         this.saveLocalEntries();
+        if (Array.isArray(this.unreimbursedCache) && account && account !== '現金' && account !== '公司') {
+          this.unreimbursedCache.unshift(Object.assign({}, payload));
+          this.saveUnreimbursedCache(this.unreimbursedCache);
+        }
         this.selectedDate = date;
 
         const parts = date.split('-');
@@ -1388,6 +1414,14 @@ class BookkeepingApp {
       this.entries.splice(targetIdx, 1);
     }
     this.saveLocalEntries();
+
+    if (Array.isArray(this.unreimbursedCache) && itemToDelete) {
+      this.saveUnreimbursedCache(this.unreimbursedCache.filter(e => {
+        if (itemToDelete.uid && e.uid) return e.uid !== itemToDelete.uid;
+        if (targetId && (e.id === targetId || ('row_' + e.rowId) === targetId)) return false;
+        return e !== itemToDelete;
+      }));
+    }
 
     // 2. 登記 1 個墓碑快取
     if (itemToDelete) {
@@ -2069,7 +2103,9 @@ class BookkeepingApp {
         account: targetAccount,
         amount: data.sum,
         date: todayStr,
-        note: note
+        note: note,
+        userId: 'web_' + encodeURIComponent(this.operatorName),
+        displayName: this.operatorName
       };
 
       const addRes = await api.addEntry(payload);
@@ -2082,6 +2118,25 @@ class BookkeepingApp {
         this.closeTransferAdvanceModal();
         await this.openAccountsModal();
         return;
+      }
+
+      if (Array.isArray(this.unreimbursedCache)) {
+        this.unreimbursedCache.unshift({
+          id: addRes.rowId ? ('row_' + addRes.rowId) : ('local_' + Date.now()),
+          rowId: addRes.rowId || '',
+          uid: addRes.uid || '',
+          date: todayStr,
+          userId: payload.userId,
+          displayName: payload.displayName,
+          type: '支出',
+          section: '其他',
+          category: '代繳卡費',
+          account: targetAccount,
+          amount: data.sum,
+          note: note,
+          reimbursed: ''
+        });
+        this.saveUnreimbursedCache(this.unreimbursedCache);
       }
 
       this.closeTransferAdvanceModal();
