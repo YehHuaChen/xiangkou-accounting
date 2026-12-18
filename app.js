@@ -1670,7 +1670,7 @@ class BookkeepingApp {
     const overviewHtml = `
       <div class="partner-overview-card">
         <div class="partner-overview-title">
-          <span>💼 合夥人欠款總覽</span>
+          <span>💼 欠款總覽</span>
           <span style="font-size:11px; color:#8e8e93; font-weight:500;">${partnerList.length} 位 · ${names.length} 個帳戶</span>
         </div>
         <div class="partner-overview-list">
@@ -1952,7 +1952,7 @@ class BookkeepingApp {
 
     const sum = checked.reduce((acc, b) => acc + (Number(b.dataset.amt) || 0), 0);
     if (sum <= 0) {
-      alert('勾選項目合計需大於 $0 才能轉為合夥人先墊。');
+      alert('勾選項目合計需大於 $0 才能代墊。');
       return;
     }
 
@@ -1972,7 +1972,7 @@ class BookkeepingApp {
     if (this.transferAdvanceSummary) {
       this.transferAdvanceSummary.innerHTML =
         `將把「<b>${sourceName}</b>」勾選的 <b>${checked.length} 筆</b>（合計 <b>$${sum.toLocaleString()}</b>）標記已結清，` +
-        `並自動在下方選擇的合夥人帳上記一筆「代繳卡費 $${sum.toLocaleString()}」顯示公司欠他錢。<br>` +
+        `並自動在下方選擇的帳戶記一筆「代繳卡費 $${sum.toLocaleString()}」顯示公司欠款。<br>` +
         `<span style="color:#8e8e93; font-size:12px;">※ 歸類於「其他」，完全不影響損益表，也不會重複計算欠款。</span>`;
     }
 
