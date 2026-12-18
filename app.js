@@ -261,6 +261,20 @@ class BookkeepingApp {
     this.pnlModalTitle = document.getElementById('pnl-modal-title');
     this.pnlModalContent = document.getElementById('pnl-modal-content');
 
+    // 搜尋記帳視窗
+    this.searchBtn = document.getElementById('search-btn');
+    this.searchModal = document.getElementById('search-modal');
+    this.closeSearchModalBtn = document.getElementById('close-search-modal');
+    this.searchInput = document.getElementById('search-input');
+    this.searchClearBtn = document.getElementById('search-clear-btn');
+    this.searchSummary = document.getElementById('search-summary');
+    this.searchResults = document.getElementById('search-results');
+    this.searchScope = 'all';
+    this.searchType = 'all';
+    this.searchLimit = 80;
+    this.searchAllEntries = null;
+    this.searchLoadingAll = false;
+
     // 記帳人身分
     this.operatorName = localStorage.getItem('xiangkou_operator') || '小花';
     this.currentOperatorLabel = document.getElementById('current-operator-label');
@@ -328,6 +342,55 @@ class BookkeepingApp {
 
     this.navSettings.addEventListener('click', () => this.openSettingsModal());
     this.closeSettingsModalBtn.addEventListener('click', () => this.closeSettingsModal());
+
+    // 搜尋記帳視窗事件
+    if (this.searchBtn) {
+      this.searchBtn.addEventListener('click', () => this.openSearchModal());
+    }
+    if (this.closeSearchModalBtn) {
+      this.closeSearchModalBtn.addEventListener('click', () => this.closeSearchModal());
+    }
+    if (this.searchModal) {
+      this.searchModal.addEventListener('click', (e) => {
+        if (e.target === this.searchModal) this.closeSearchModal();
+      });
+      this.searchModal.querySelectorAll('.search-pill[data-scope]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          this.searchModal.querySelectorAll('.search-pill[data-scope]').forEach(b => b.classList.remove('active'));
+          btn.classList.add('active');
+          this.searchScope = btn.dataset.scope;
+          this.searchLimit = 80;
+          this.renderSearchResults();
+        });
+      });
+      this.searchModal.querySelectorAll('.search-pill[data-type]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          this.searchModal.querySelectorAll('.search-pill[data-type]').forEach(b => b.classList.remove('active'));
+          btn.classList.add('active');
+          this.searchType = btn.dataset.type;
+          this.searchLimit = 80;
+          this.renderSearchResults();
+        });
+      });
+    }
+    if (this.searchInput) {
+      this.searchInput.addEventListener('input', () => {
+        this.searchLimit = 80;
+        if (this.searchClearBtn) {
+          this.searchClearBtn.style.display = this.searchInput.value ? 'flex' : 'none';
+        }
+        this.renderSearchResults();
+      });
+    }
+    if (this.searchClearBtn) {
+      this.searchClearBtn.addEventListener('click', () => {
+        this.searchInput.value = '';
+        this.searchClearBtn.style.display = 'none';
+        this.searchLimit = 80;
+        this.renderSearchResults();
+        this.searchInput.focus();
+      });
+    }
 
     // 帳戶下拉選單 (選「其他」時顯示手動輸入框)
     this.entryAccount.addEventListener('change', () => {
@@ -1724,6 +1787,192 @@ class BookkeepingApp {
 
   closePnlModal() {
     this.pnlModal.classList.remove('active');
+  }
+
+  // ==================== 搜尋記帳功能 ====================
+  async openSearchModal() {
+    if (!this.searchModal) return;
+    this.searchModal.classList.add('active');
+    this.searchLimit = 80;
+    this.renderSearchResults();
+    setTimeout(() => this.searchInput && this.searchInput.focus(), 120);
+
+    // 每次打開都背景拉取全部歷史帳目，確保跨月份與最新資料都搜得到
+    if (!this.searchLoadingAll) {
+      this.searchLoadingAll = true;
+      this.renderSearchResults();
+      try {
+        const res = await api.getEntries();
+        if (res && res.success && Array.isArray(res.entries)) {
+          const now = Date.now();
+          const activeTombstones = (this.deletedItems || []).filter(d => (now - (d.time || 0)) < 86400000);
+          const consumed = new Set();
+          const valid = [];
+          for (const item of res.entries) {
+            const mIdx = activeTombstones.findIndex((tb, idx) => !consumed.has(idx) && this.tombstoneIdMatch(tb, item));
+            if (mIdx !== -1) consumed.add(mIdx);
+            else valid.push(item);
+          }
+          this.searchAllEntries = valid;
+        }
+      } catch (err) {
+        console.warn('載入全部搜尋資料失敗:', err);
+      } finally {
+        this.searchLoadingAll = false;
+        if (this.searchModal.classList.contains('active')) {
+          this.renderSearchResults();
+        }
+      }
+    }
+  }
+
+  closeSearchModal() {
+    if (this.searchModal) this.searchModal.classList.remove('active');
+  }
+
+  renderSearchResults() {
+    if (!this.searchResults || !this.searchSummary) return;
+
+    const query = (this.searchInput ? this.searchInput.value : '').trim().toLowerCase();
+    const tokens = query ? query.split(/\s+/).filter(Boolean) : [];
+    const monthPrefix = `${this.currentYear}-${String(this.currentMonth).padStart(2, '0')}`;
+
+    const source = (this.searchScope === 'all' && Array.isArray(this.searchAllEntries))
+      ? this.searchAllEntries
+      : this.entries;
+
+    const filtered = source.filter(item => {
+      if (this.searchScope === 'month' && !(item.date && item.date.startsWith(monthPrefix))) {
+        return false;
+      }
+      if (this.searchType !== 'all' && (item.type || '支出') !== this.searchType) {
+        return false;
+      }
+      if (tokens.length === 0) return true;
+
+      const haystack = [
+        item.date || '',
+        item.category || '',
+        item.section || '',
+        item.note || '',
+        item.account || '',
+        item.displayName || '',
+        String(item.amount ?? '')
+      ].join(' ').toLowerCase();
+
+      return tokens.every(tok => haystack.includes(tok));
+    });
+
+    // 依日期由新到舊排序
+    filtered.sort((a, b) => {
+      const dCmp = (b.date || '').localeCompare(a.date || '');
+      if (dCmp !== 0) return dCmp;
+      return (Number(b.rowId) || 0) - (Number(a.rowId) || 0);
+    });
+
+    // 統計總金額
+    let totalExp = 0;
+    let totalInc = 0;
+    filtered.forEach(it => {
+      const amt = Number(it.amount) || 0;
+      if (it.type === '收入') totalInc += amt;
+      else totalExp += amt;
+    });
+
+    const loadingBadge = this.searchLoadingAll ? ' · ☁️ 載入全部歷史中…' : '';
+    const scopeText = this.searchScope === 'month' ? `${this.currentYear}/${this.currentMonth}月` : '全部月份';
+    const parts = [`${scopeText} 共 ${filtered.length} 筆`];
+    if (totalExp !== 0) parts.push(`支出 $${totalExp.toLocaleString()}`);
+    if (totalInc !== 0) parts.push(`收入 $${totalInc.toLocaleString()}`);
+    this.searchSummary.textContent = parts.join(' · ') + loadingBadge;
+
+    this.searchResults.innerHTML = '';
+
+    if (filtered.length === 0) {
+      this.searchResults.innerHTML = `
+        <div class="empty-state" style="padding:36px 12px;">
+          <div style="font-size:30px; margin-bottom:8px;">🔍</div>
+          <p>${query ? `找不到符合「${this.searchInput.value.trim()}」的紀錄` : '目前沒有符合條件的紀錄'}</p>
+        </div>
+      `;
+      return;
+    }
+
+    const slice = filtered.slice(0, this.searchLimit);
+    const frag = document.createDocumentFragment();
+
+    slice.forEach(item => {
+      const row = document.createElement('div');
+      row.className = 'search-result-row';
+
+      const icon = getCategoryIcon(item.category);
+      const isIncome = item.type === '收入';
+      const rawAmt = Number(item.amount) || 0;
+      const isNegative = rawAmt < 0;
+      const amtText = isIncome
+        ? (rawAmt >= 0 ? `+$${rawAmt.toLocaleString()}` : `-$${Math.abs(rawAmt).toLocaleString()}`)
+        : (isNegative ? `-$${Math.abs(rawAmt).toLocaleString()}` : `$${rawAmt.toLocaleString()}`);
+      const amtClass = isIncome ? 'income' : (isNegative ? 'refund' : 'expense');
+
+      const noteText = (item.note || '').trim();
+      const accText = item.account || '公司';
+      const metaText = [item.date || '', accText, noteText].filter(Boolean).join(' · ');
+
+      row.innerHTML = `
+        <div class="search-row-left">
+          <div class="item-icon-badge" style="width:36px; height:36px; font-size:17px;">${icon}</div>
+          <div class="search-row-info">
+            <div class="search-row-title">${item.category || '未分類'}</div>
+            <div class="search-row-meta">${metaText}</div>
+          </div>
+        </div>
+        <div class="search-row-right">
+          <div class="item-amount ${amtClass}" style="font-size:15px;">${amtText}</div>
+          <button type="button" class="search-jump-btn" title="跳到該日">📅</button>
+        </div>
+      `;
+
+      // 點 📅 跳到該日期
+      row.querySelector('.search-jump-btn').addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (item.date) {
+          const [y, m] = item.date.split('-').map(Number);
+          this.currentYear = y;
+          this.currentMonth = m;
+          this.selectedDate = item.date;
+          this.closeSearchModal();
+          this.render();
+          this.syncFromBackend(y, m, false);
+          this.showToast(`📅 已跳轉至 ${item.date}`);
+        }
+      });
+
+      // 點整筆直接開啟修改
+      row.addEventListener('click', () => {
+        this.closeSearchModal();
+        // 若該筆不在目前本地陣列，先補進來以便修改同步
+        const existing = this.entries.find(e => (item.uid && e.uid === item.uid) || e.id === item.id);
+        const target = existing || item;
+        if (!existing) this.entries.unshift(target);
+        this.openEditModal(target);
+      });
+
+      frag.appendChild(row);
+    });
+
+    this.searchResults.appendChild(frag);
+
+    if (filtered.length > this.searchLimit) {
+      const moreBtn = document.createElement('button');
+      moreBtn.type = 'button';
+      moreBtn.className = 'search-more-btn';
+      moreBtn.textContent = `載入更多（尚有 ${filtered.length - this.searchLimit} 筆）`;
+      moreBtn.addEventListener('click', () => {
+        this.searchLimit += 100;
+        this.renderSearchResults();
+      });
+      this.searchResults.appendChild(moreBtn);
+    }
   }
 
   async syncCurrentMonthPnL() {

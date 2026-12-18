@@ -12,7 +12,7 @@
   <meta http-equiv="Expires" content="0">
   <link rel="apple-touch-icon" href="apple-touch-icon.png?v=25">
   <link rel="icon" type="image/png" href="icon-192.png?v=25">
-  <link rel="stylesheet" href="style.css?v=34">
+  <link rel="stylesheet" href="style.css?v=35">
 </head>
 <body>
 
@@ -237,7 +237,7 @@
       </div>
       <button type="button" class="submit-btn" id="save-settings-btn" style="background:#2c2c2e; margin-bottom:10px;">儲存設定並同步</button>
       <button type="button" class="submit-btn" id="sync-pnl-btn" style="background:#0a84ff; margin-bottom:10px;">📈 同步當前月份損益表</button>
-      <button type="button" class="submit-btn" id="force-reload-btn" style="background:#3a3a3c; margin-bottom:12px;">🔄 重新讀取網頁（更新至最新版 v34）</button>
+      <button type="button" class="submit-btn" id="force-reload-btn" style="background:#3a3a3c; margin-bottom:12px;">🔄 重新讀取網頁（更新至最新版 v35）</button>
       
       <div style="margin-top:16px; padding-top:16px; border-top:1px solid var(--border-subtle);">
         <p style="font-size:13px; color:var(--text-secondary); margin-bottom:8px;">快速捷徑：</p>
@@ -264,12 +264,46 @@
     </div>
   </div>
 
+  <!-- ================= 彈出視窗 5: 搜尋記帳 ================= -->
+  <div class="modal-overlay" id="search-modal">
+    <div class="modal-sheet" style="max-height: 92vh; display:flex; flex-direction:column;">
+      <div class="modal-header">
+        <h3 class="modal-title">🔍 搜尋記帳</h3>
+        <button class="modal-close-btn" id="close-search-modal">✕</button>
+      </div>
+
+      <div class="search-bar-wrap">
+        <span class="search-bar-icon">🔍</span>
+        <input type="text" id="search-input" class="search-input" placeholder="分類、備註、帳戶、金額、日期…（空白可多詞）" autocomplete="off">
+        <button type="button" id="search-clear-btn" class="search-clear-btn" style="display:none;">✕</button>
+      </div>
+
+      <div class="search-filters-row">
+        <div class="search-pill-group">
+          <button type="button" class="search-pill active" data-scope="all">全部月份</button>
+          <button type="button" class="search-pill" data-scope="month">僅本月</button>
+        </div>
+        <div class="search-pill-group">
+          <button type="button" class="search-pill active" data-type="all">全部</button>
+          <button type="button" class="search-pill" data-type="支出">支出</button>
+          <button type="button" class="search-pill" data-type="收入">收入</button>
+        </div>
+      </div>
+
+      <div class="search-summary-bar" id="search-summary">請輸入關鍵字開始搜尋</div>
+
+      <div class="search-results-list" id="search-results">
+        <!-- 動態渲染搜尋結果 -->
+      </div>
+    </div>
+  </div>
+
   <!-- Toast 提示橫幅 -->
   <div class="toast-msg" id="toast-msg"></div>
 </div>
 
 <script src="icons.js?v=32"></script>
 <script src="api.js?v=34"></script>
-<script src="app.js?v=34"></script>
+<script src="app.js?v=35"></script>
 </body>
 </html>
