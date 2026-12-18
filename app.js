@@ -64,6 +64,7 @@ class BookkeepingApp {
     this.expectedSignatureCounts = {};
     this.initDeletedTombstones();
     this.entries = this.loadLocalEntries();
+    this.unreimbursedCache = this.loadUnreimbursedCache();
     
     this.initElements();
     this.bindEvents();
@@ -72,6 +73,8 @@ class BookkeepingApp {
     
     // 啟動時預設從 Google Sheet 拉取當前月份的最新資料 (秒開不卡頓)
     this.syncFromBackend(this.currentYear, this.currentMonth, false);
+    // 背景預先抓取未結清代墊資料，讓點開「🏛️ 帳戶」秒開且資料最新
+    setTimeout(() => this.prefetchUnreimbursed(), 1500);
 
     // 當使用者從 LINE 或背景切換回網頁時，使用節流與寫入保護避免與新增記帳發生衝突
     document.addEventListener('visibilitychange', () => {
@@ -1406,22 +1409,46 @@ class BookkeepingApp {
     }
   }
 
-  // 打開帳戶與代墊結算 Modal
-  async openAccountsModal() {
-    this.accountsModal.classList.add('active');
-    this.unreimbursedListContent.innerHTML = '<p style="text-align:center; padding:20px; color:#8e8e93;">讀取最新未結算紀錄中…</p>';
-
-    // 查看對帳時，拉取全部資料以確保跨月份代墊款項不遺漏（不污染本機月份快取陣列，避免列號位移產生重複項目）
-    let allEntries = this.entries;
+  // 讀取 / 儲存未結清代墊快取（讓打開「🏛️ 帳戶」秒開）
+  loadUnreimbursedCache() {
     try {
-      const res = await api.getEntries();
+      const raw = localStorage.getItem('xiangkou_unreimbursed_cache');
+      const parsed = raw ? JSON.parse(raw) : null;
+      return Array.isArray(parsed) ? parsed : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  saveUnreimbursedCache(list) {
+    this.unreimbursedCache = list;
+    try {
+      localStorage.setItem('xiangkou_unreimbursed_cache', JSON.stringify(list));
+    } catch (e) {}
+  }
+
+  async prefetchUnreimbursed() {
+    if (this._fetchingUnreimbursed) return;
+    try {
+      await this.fetchUnreimbursedFresh();
+    } catch (e) {}
+  }
+
+  async fetchUnreimbursedFresh() {
+    if (this._fetchingUnreimbursed) return this._fetchingUnreimbursed;
+    const task = (async () => {
+      const res = await api.getUnreimbursedEntries();
       if (res && res.success && Array.isArray(res.entries)) {
         const now = Date.now();
         const activeTombstones = (this.deletedItems || []).filter(d => (now - (d.time || 0)) < 86400000);
         const consumed = new Set();
         const validServer = [];
         for (const item of res.entries) {
-          let mIdx = activeTombstones.findIndex((tb, idx) => {
+          const acc = (item.account || '現金').trim();
+          const reimbursed = String(item.reimbursed || '').trim();
+          if (!acc || acc === '現金' || acc === '公司' || reimbursed) continue;
+
+          const mIdx = activeTombstones.findIndex((tb, idx) => {
             if (consumed.has(idx)) return false;
             return this.tombstoneIdMatch(tb, item);
           });
@@ -1431,15 +1458,76 @@ class BookkeepingApp {
             validServer.push(item);
           }
         }
-        allEntries = validServer;
+        this.saveUnreimbursedCache(validServer);
+        return validServer;
       }
-    } catch (err) {}
+      return null;
+    })();
+    this._fetchingUnreimbursed = task;
+    try {
+      return await task;
+    } finally {
+      this._fetchingUnreimbursed = null;
+    }
+  }
 
+  // 打開帳戶與代墊結算 Modal（先用本機快取秒開，再背景同步最新雲端資料）
+  async openAccountsModal() {
+    this.accountsModal.classList.add('active');
+
+    if (Array.isArray(this.unreimbursedCache)) {
+      this.renderAccountsList(this.unreimbursedCache, true);
+    } else {
+      this.unreimbursedListContent.innerHTML = '<p style="text-align:center; padding:20px; color:#8e8e93;">讀取最新未結算紀錄中…</p>';
+    }
+
+    try {
+      const fresh = await this.fetchUnreimbursedFresh();
+      if (!this.accountsModal.classList.contains('active')) return;
+
+      if (fresh) {
+        // 保留使用者在秒開畫面上已經勾選的項目
+        const checkedKeys = new Set();
+        this.unreimbursedListContent.querySelectorAll('.reimburse-checkbox:checked').forEach(b => {
+          if (b.dataset.uid) checkedKeys.add('u:' + b.dataset.uid);
+          if (b.dataset.rowid) checkedKeys.add('r:' + b.dataset.rowid);
+        });
+
+        this.renderAccountsList(fresh, false);
+
+        if (checkedKeys.size > 0) {
+          const touchedCards = new Set();
+          this.unreimbursedListContent.querySelectorAll('.reimburse-checkbox').forEach(b => {
+            if ((b.dataset.uid && checkedKeys.has('u:' + b.dataset.uid)) ||
+                (b.dataset.rowid && checkedKeys.has('r:' + b.dataset.rowid))) {
+              b.checked = true;
+              touchedCards.add(Number(b.dataset.card));
+            }
+          });
+          touchedCards.forEach(cIdx => this.updateReimburseSelection(cIdx));
+        }
+      } else if (!Array.isArray(this.unreimbursedCache)) {
+        this.renderAccountsList(this.entries, false);
+      } else {
+        const badge = document.getElementById('accounts-sync-badge');
+        if (badge) badge.remove();
+      }
+    } catch (err) {
+      if (!Array.isArray(this.unreimbursedCache)) {
+        this.renderAccountsList(this.entries, false);
+      } else {
+        const badge = document.getElementById('accounts-sync-badge');
+        if (badge) badge.remove();
+      }
+    }
+  }
+
+  renderAccountsList(allEntries, isRefreshing = false) {
     // 計算各帳戶未還款代墊加總 (支出為代墊，收入為代收扣除)
     const totals = {};
     this.personFormulas = {};
 
-    allEntries.forEach(item => {
+    (allEntries || []).forEach(item => {
       const acc = (item.account || '現金').trim();
       const reimbursed = String(item.reimbursed || '').trim();
       if (!acc || acc === '現金' || acc === '公司' || reimbursed) return;
@@ -1458,9 +1546,13 @@ class BookkeepingApp {
       totals[acc].items.push(item);
     });
 
+    const syncBanner = isRefreshing
+      ? '<div id="accounts-sync-badge" style="text-align:center; font-size:12px; color:#8e8e93; margin-bottom:10px;">☁️ 同步最新雲端資料中…</div>'
+      : '';
+
     const names = Object.keys(totals);
     if (names.length === 0) {
-      this.unreimbursedListContent.innerHTML = `
+      this.unreimbursedListContent.innerHTML = syncBanner + `
         <div class="empty-state">
           <div style="font-size:32px;">🎉</div>
           <p>目前沒有任何代墊未結算款項</p>
@@ -1470,7 +1562,7 @@ class BookkeepingApp {
     }
 
     this.reimburseCardNames = names;
-    let html = '<div style="display:flex; flex-direction:column; gap:14px;">';
+    let html = syncBanner + '<div style="display:flex; flex-direction:column; gap:14px;">';
     names.forEach((name, cardIdx) => {
       const t = totals[name];
 
@@ -1709,6 +1801,11 @@ class BookkeepingApp {
         }
       });
       this.saveLocalEntries();
+      if (Array.isArray(this.unreimbursedCache)) {
+        this.saveUnreimbursedCache(this.unreimbursedCache.filter(e =>
+          !((e.uid && uidSet.has(e.uid)) || rowSet.has(String(e.rowId)) || rowSet.has(String(e.id)))
+        ));
+      }
       this.showToast(res.message || `✅ 已結清 ${checked.length} 筆項目`);
       await this.openAccountsModal();
     } else {
@@ -1828,6 +1925,11 @@ class BookkeepingApp {
         }
       });
       this.saveLocalEntries();
+      if (Array.isArray(this.unreimbursedCache)) {
+        this.saveUnreimbursedCache(this.unreimbursedCache.filter(e =>
+          !((e.uid && uidSet.has(e.uid)) || rowSet.has(String(e.rowId)) || rowSet.has(String(e.id)))
+        ));
+      }
 
       // 2) 在指定代墊人名下新增一筆「代繳卡費」（section: 其他，不影響損益表）
       const now = new Date();
@@ -1865,7 +1967,7 @@ class BookkeepingApp {
       alert('處理失敗：' + err.message);
       if (this.confirmTransferAdvanceBtn) {
         this.confirmTransferAdvanceBtn.disabled = false;
-        this.confirmTransferAdvanceBtn.textContent = '💳 確認轉為先墊';
+        this.confirmTransferAdvanceBtn.textContent = '💳 確認代墊';
       }
     }
   }

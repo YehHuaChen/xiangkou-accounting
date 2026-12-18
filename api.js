@@ -44,6 +44,23 @@ class ApiService {
     }
   }
 
+  // 僅取得未結清代墊紀錄 (輕量版，開帳戶畫面秒開)
+  async getUnreimbursedEntries() {
+    if (!this.apiUrl) {
+      return { success: false, entries: [] };
+    }
+
+    try {
+      const url = `${this.apiUrl}?action=getEntries&unreimbursedOnly=1&_t=${Date.now()}`;
+      const res = await fetch(url);
+      const data = await res.json();
+      return data;
+    } catch (err) {
+      console.warn('未結清代墊 API 取得失敗:', err);
+      return { success: false, error: err.message };
+    }
+  }
+
   // 新增記帳紀錄 (使用 POST 防止瀏覽器底層在切換 App 或網路延遲時自動重試 GET 導致重複寫入兩筆，並以佇列依序執行)
   async addEntry(payload) {
     if (!this.apiUrl) {

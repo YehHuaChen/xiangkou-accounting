@@ -288,6 +288,7 @@ function handleApiGet_(params) {
   if (action === 'getEntries') {
     const year = Number(params.year);
     const month = Number(params.month);
+    const unreimbursedOnly = String(params.unreimbursedOnly || '') === '1';
     const sheet = getRecordSheet_();
     const data = ensureUids_(sheet, sheet.getDataRange().getValues());
     const entries = [];
@@ -297,6 +298,12 @@ function handleApiGet_(params) {
       const timestamp = row[0];
       if (!(timestamp instanceof Date)) continue;
 
+      if (unreimbursedOnly) {
+        const acc = String(row[6] || '').trim();
+        const reimb = String(row[9] || '').trim();
+        if (!acc || acc === '現金' || acc === '公司' || reimb) continue;
+      }
+
       const rowYear = timestamp.getFullYear();
       const rowMonth = timestamp.getMonth() + 1;
 
@@ -304,7 +311,8 @@ function handleApiGet_(params) {
         continue;
       }
 
-      const dateStr = Utilities.formatDate(timestamp, Session.getScriptTimeZone(), 'yyyy-MM-dd');
+      const rowDay = timestamp.getDate();
+      const dateStr = rowYear + '-' + (rowMonth < 10 ? '0' + rowMonth : rowMonth) + '-' + (rowDay < 10 ? '0' + rowDay : rowDay);
       entries.push({
         id: 'row_' + (r + 1),
         rowId: r + 1,
