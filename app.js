@@ -1086,7 +1086,35 @@ class BookkeepingApp {
     const oldSig = this.getItemSignature(item);
 
     Object.assign(item, fields);
+
+    // 同步更新 this.entries 與 this.unreimbursedCache 中的同筆紀錄（避免從「帳戶」或「搜尋」跨月修改時兩邊不同步）
+    const isSameRecord = (e) => {
+      if (e === item) return true;
+      if (item.uid && e.uid && e.uid === item.uid) return true;
+      if (item.rowId && e.rowId && String(e.rowId) === String(item.rowId)) return true;
+      return false;
+    };
+    this.entries.forEach(e => {
+      if (e !== item && isSameRecord(e)) Object.assign(e, fields);
+    });
     this.saveLocalEntries();
+
+    if (Array.isArray(this.unreimbursedCache)) {
+      const acc = (item.account || '').trim();
+      const stillUnreimbursed = acc && acc !== '現金' && acc !== '公司' && !String(item.reimbursed || '').trim();
+      const idx = this.unreimbursedCache.findIndex(isSameRecord);
+      if (idx !== -1) {
+        if (stillUnreimbursed) {
+          Object.assign(this.unreimbursedCache[idx], fields);
+        } else {
+          this.unreimbursedCache.splice(idx, 1);
+        }
+        this.saveUnreimbursedCache(this.unreimbursedCache);
+      } else if (stillUnreimbursed) {
+        this.unreimbursedCache.unshift(Object.assign({}, item));
+        this.saveUnreimbursedCache(this.unreimbursedCache);
+      }
+    }
 
     // 簽章筆數校正，避免「新增後防重複」機制把改出來的相同紀錄誤判成重複而清掉
     const newSig = this.getItemSignature(item);
@@ -1096,13 +1124,19 @@ class BookkeepingApp {
     }
     this.expectedSignatureCounts[newSig] = { count: countOf(newSig), time: Date.now() };
 
-    this.selectedDate = item.date;
-    const parts = item.date.split('-');
-    this.currentYear = Number(parts[0]);
-    this.currentMonth = Number(parts[1]);
+    const editingFromAccounts = !!(this.accountsModal && this.accountsModal.classList.contains('active'));
+    if (!editingFromAccounts) {
+      this.selectedDate = item.date;
+      const parts = item.date.split('-');
+      this.currentYear = Number(parts[0]);
+      this.currentMonth = Number(parts[1]);
+    }
 
     this.closeAddModal();
     this.render();
+    if (editingFromAccounts) {
+      this.renderAccountsList(this.unreimbursedCache || this.entries, false);
+    }
     this.showToast(`✏️ 已修改 ${item.category} $${item.amount}`);
 
     this.pendingWriteCount = (this.pendingWriteCount || 0) + 1;
@@ -1154,6 +1188,11 @@ class BookkeepingApp {
     setTimeout(() => {
       if (this.pendingWriteCount === 0) {
         this.syncFromBackend(this.currentYear, this.currentMonth, false);
+        if (this.accountsModal && this.accountsModal.classList.contains('active')) {
+          this.openAccountsModal();
+        } else {
+          this.prefetchUnreimbursed();
+        }
       }
     }, 800);
   }
@@ -1562,7 +1601,85 @@ class BookkeepingApp {
     }
 
     this.reimburseCardNames = names;
-    let html = syncBanner + '<div style="display:flex; flex-direction:column; gap:14px;">';
+    this.accountsItemMap = {};
+
+    // 合夥人欠款總覽（依人彙總：拆成「已代墊/戶頭」與「未繳卡費」）
+    const partnerTotals = {};
+    names.forEach(accName => {
+      const dashIdx = accName.indexOf('-');
+      const owner = dashIdx !== -1 ? accName.slice(0, dashIdx).trim() : accName;
+      const isCash = dashIdx === -1 || accName.includes('戶頭') || accName.includes('現金');
+      if (!partnerTotals[owner]) {
+        partnerTotals[owner] = { totalNet: 0, advancedNet: 0, cardNet: 0, count: 0, hasCash: false, hasCard: false };
+      }
+      const p = partnerTotals[owner];
+      const t = totals[accName];
+      p.totalNet += t.net;
+      p.count += t.count;
+      if (isCash) {
+        p.advancedNet += t.net;
+        p.hasCash = true;
+      } else {
+        p.cardNet += t.net;
+        p.hasCard = true;
+      }
+    });
+
+    const partnerList = Object.keys(partnerTotals).sort((a, b) => partnerTotals[b].totalNet - partnerTotals[a].totalNet);
+    let overviewRowsHtml = '';
+    partnerList.forEach(owner => {
+      const p = partnerTotals[owner];
+      let netClass = 'settled';
+      let netLabel = '已打平';
+      let netAmountStr = '$0';
+      if (p.totalNet > 0) {
+        netClass = 'pay-out';
+        netLabel = '公司應還合計';
+        netAmountStr = '$' + p.totalNet.toLocaleString();
+      } else if (p.totalNet < 0) {
+        netClass = 'pay-in';
+        netLabel = '應繳回公司';
+        netAmountStr = '$' + Math.abs(p.totalNet).toLocaleString();
+      }
+
+      const subParts = [];
+      if (p.hasCash) {
+        const sign = p.advancedNet < 0 ? '-' : '';
+        subParts.push(`已代墊/戶頭 ${sign}$${Math.abs(p.advancedNet).toLocaleString()}`);
+      }
+      if (p.hasCard) {
+        const sign = p.cardNet < 0 ? '-' : '';
+        subParts.push(`未繳卡費 ${sign}$${Math.abs(p.cardNet).toLocaleString()}`);
+      }
+      const subText = subParts.join(' · ') + `（共 ${p.count} 筆）`;
+
+      overviewRowsHtml += `
+        <div class="partner-overview-row">
+          <div class="partner-overview-left">
+            <div class="partner-overview-name">👤 ${owner}</div>
+            <div class="partner-overview-sub">${subText}</div>
+          </div>
+          <div class="partner-overview-net ${netClass}">
+            <span class="partner-overview-label">${netLabel}</span>
+            ${netAmountStr}
+          </div>
+        </div>
+      `;
+    });
+
+    const overviewHtml = `
+      <div class="partner-overview-card">
+        <div class="partner-overview-title">
+          <span>💼 合夥人欠款總覽</span>
+          <span style="font-size:11px; color:#8e8e93; font-weight:500;">${partnerList.length} 位 · ${names.length} 個帳戶</span>
+        </div>
+        <div class="partner-overview-list">
+          ${overviewRowsHtml}
+        </div>
+      </div>
+    `;
+
+    let html = syncBanner + overviewHtml + '<div style="display:flex; flex-direction:column; gap:14px;">';
     names.forEach((name, cardIdx) => {
       const t = totals[name];
 
@@ -1612,7 +1729,7 @@ class BookkeepingApp {
       });
 
       let itemsHtml = '';
-      t.items.forEach(item => {
+      t.items.forEach((item, itemIdx) => {
         let label = (item.note || '').trim();
         label = label.replace(/^巷口麵店\s*\|\s*/i, '').trim();
         if (!label) {
@@ -1631,6 +1748,8 @@ class BookkeepingApp {
 
         const itemUid = String(item.uid || '').replace(/"/g, '&quot;');
         const itemRowId = String(item.rowId || item.id || '').replace(/"/g, '&quot;');
+        const itemKey = `c${cardIdx}_${itemIdx}`;
+        this.accountsItemMap[itemKey] = item;
 
         itemsHtml += `
           <label class="reimburse-item-row reimburse-selectable">
@@ -1641,7 +1760,10 @@ class BookkeepingApp {
               <span class="reimburse-badge">${item.category || item.section || ''}</span>
               ${whoBadge}
             </div>
-            <div class="reimburse-amount ${amtClass}">${amtFormatted}</div>
+            <div class="reimburse-item-right">
+              <div class="reimburse-amount ${amtClass}">${amtFormatted}</div>
+              <button type="button" class="reimburse-edit-btn" title="修改紀錄" onclick="event.preventDefault(); event.stopPropagation(); app.editAccountItem('${itemKey}')">✏️</button>
+            </div>
           </label>
         `;
       });
@@ -1707,6 +1829,11 @@ class BookkeepingApp {
   }
 
   // 透過卡片索引安全呼叫 (支援含 / 與 - 的帳戶名稱)
+  editAccountItem(itemKey) {
+    const item = this.accountsItemMap && this.accountsItemMap[itemKey];
+    if (item) this.openEditModal(item);
+  }
+
   copyFormulaByCard(cardIdx) {
     const name = this.reimburseCardNames && this.reimburseCardNames[cardIdx];
     if (name) this.copyFormula(name);

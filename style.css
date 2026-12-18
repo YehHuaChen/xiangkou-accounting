@@ -1192,6 +1192,9 @@ body {
 .transfer-advance-btn:disabled {
   opacity: 0.6;
 }
+#add-modal {
+  z-index: 1100;
+}
 #transfer-advance-modal {
   z-index: 1200;
 }
@@ -1204,6 +1207,95 @@ body {
   font-size: 13px;
   line-height: 1.55;
   color: #e5e5ea;
+}
+
+/* ===== 合夥人欠款總覽 & 帳戶明細修改鈕 ===== */
+.partner-overview-card {
+  background: linear-gradient(145deg, #1f2430, #17181d);
+  border: 1px solid rgba(10, 132, 255, 0.35);
+  border-radius: 14px;
+  padding: 14px;
+  margin-bottom: 14px;
+}
+.partner-overview-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #9ec5ff;
+  margin-bottom: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.partner-overview-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.partner-overview-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 10px;
+}
+.partner-overview-left {
+  min-width: 0;
+  flex: 1;
+}
+.partner-overview-name {
+  font-size: 15px;
+  font-weight: 700;
+  color: #fff;
+}
+.partner-overview-sub {
+  font-size: 11.5px;
+  color: #a1a1a6;
+  margin-top: 3px;
+  line-height: 1.4;
+}
+.partner-overview-net {
+  font-size: 16px;
+  font-weight: 800;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.partner-overview-net.pay-out { color: #34c759; }
+.partner-overview-net.pay-in { color: #ff9500; }
+.partner-overview-net.settled { color: #8e8e93; }
+.partner-overview-label {
+  display: block;
+  font-size: 10.5px;
+  font-weight: 600;
+  opacity: 0.85;
+}
+.reimburse-item-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 8px;
+  flex-shrink: 0;
+}
+.reimburse-edit-btn {
+  background: #2c2c2e;
+  border: 1px solid #3a3a3c;
+  border-radius: 6px;
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  cursor: pointer;
+  padding: 0;
+  flex-shrink: 0;
+}
+.reimburse-edit-btn:active {
+  background: #3a3a3c;
+  transform: scale(0.92);
 }
 
 /* ===== 搜尋記帳視窗 ===== */
